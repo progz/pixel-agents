@@ -417,7 +417,7 @@ export function handleClientMessage(
           { palette?: number; repeat?: number; seatId?: string }
         >;
         // The server owns an agent's look: it picks one when the agent is
-        // created (random pick, roster or Directory pick, a teammate inherits its lead's).
+        // created (random pick, roster or Directory pick).
         // A seat save only fills in a look the agent doesn't have yet — a
         // reconnecting browser saves back the looks it had before, and those
         // must not overwrite the server's. Validate ranges to keep a remote

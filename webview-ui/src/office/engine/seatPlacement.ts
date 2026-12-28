@@ -36,23 +36,42 @@ export function anchorTile(
     : { col: anchor.tileCol, row: anchor.tileRow };
 }
 
-/** Free seat closest (Manhattan) to a tile — seats teammates beside their lead —
- *  among those `allowed` keeps (every free seat when not given). */
-export function closestFreeSeat(
-  seats: ReadonlyMap<string, SeatLike>,
-  col: number,
-  row: number,
-  allowed: (uid: string) => boolean = () => true,
+/** A seat that may be given, as chooseSeatNear weighs it. */
+export interface SeatCandidate {
+  uid: string;
+  col: number;
+  row: number;
+  /** It has a workstation of its own (a PC). */
+  hasPc: boolean;
+  /** That PC has the user's live PC shell. */
+  panelInUse: boolean;
+  /** The Area it stands in, or null. */
+  area: string | null;
+}
+
+/**
+ * The seat for whoever works for someone else (a Teammate by its Lead, a
+ * Sub-agent by its parent), among the free seats in `candidates`: one at a PC
+ * before one without; then in the anchor's Area, before one in no Area, before
+ * one in another Area; then the closest (Manhattan; the first listed wins a
+ * tie). A PC whose terminal the user has open comes after everything else.
+ * Seats `reachable` turns down are skipped. Null when none is left.
+ */
+export function chooseSeatNear(
+  candidates: readonly SeatCandidate[],
+  anchor: { col: number; row: number; area: string | null },
+  reachable: (uid: string) => boolean = () => true,
 ): string | null {
-  let best: string | null = null;
-  let bestDist = Infinity;
-  for (const [uid, seat] of seats) {
-    if (seat.assigned || !allowed(uid)) continue;
-    const d = Math.abs(seat.seatCol - col) + Math.abs(seat.seatRow - row);
-    if (d < bestDist) {
-      best = uid;
-      bestDist = d;
-    }
-  }
-  return best;
+  const rank = (seat: SeatCandidate): number[] => [
+    seat.panelInUse ? 1 : 0,
+    seat.hasPc ? 0 : 1,
+    seat.area === anchor.area ? 0 : seat.area === null ? 1 : 2,
+    Math.abs(seat.col - anchor.col) + Math.abs(seat.row - anchor.row),
+  ];
+  const ranked = candidates.map((seat) => ({ uid: seat.uid, rank: rank(seat) }));
+  ranked.sort((a, b) => {
+    const differs = a.rank.findIndex((value, i) => value !== b.rank[i]);
+    return differs < 0 ? 0 : a.rank[differs] - b.rank[differs];
+  });
+  return ranked.find((seat) => reachable(seat.uid))?.uid ?? null;
 }

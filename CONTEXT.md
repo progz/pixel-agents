@@ -38,7 +38,7 @@ A character drawn translucent because its agent is headless — the visual short
 _Avoid_: faded, dimmed, transparent, inactive (that's a status)
 
 **Sub-agent**:
-An unnamed piece of delegated work spawned by an agent, visualized with its own character near its parent — around it, not in a seat. Not an Agent (no session of its own) and not a Teammate (no name). It exists only for the duration of its task, which may outlive the parent's turn. Having no name is what makes it a sub-agent.
+An unnamed piece of delegated work spawned by an agent, visualized with its own character, unlike its parent's, at a desk near its parent. It gives its seat up to a main agent no other seat is free for, and stands by its parent while none is left. Not an Agent (no session of its own) and not a Teammate (no name). It exists only for the duration of its task, which may outlive the parent's turn. Having no name is what makes it a sub-agent.
 _Avoid_: subtask (UI label prefix only)
 
 **Team**:
@@ -49,7 +49,7 @@ The agent that spawned a Team's teammates. An agent becomes a lead the moment it
 _Avoid_: parent (that's the sub-agent relationship), orchestrator
 
 **Teammate**:
-A named agent spawned by another agent — the name is what makes it a teammate. Its spawner is its Lead, and together they form a Team. Every teammate has its own transcript and sits in a seat; it may or may not have its own session or terminal — how it runs never changes what it is.
+A named agent spawned by another agent — the name is what makes it a teammate. Its spawner is its Lead, and together they form a Team. Every teammate has its own transcript, wears a character of its own (not its Lead's) and sits in a seat; it may or may not have its own session or terminal — how it runs never changes what it is.
 _Avoid_: inline teammate, tmux teammate, session teammate (former run-style distinctions; a teammate's run style is a property, not an identity)
 
 ## Agent Lifecycle

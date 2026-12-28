@@ -71,8 +71,7 @@ export interface WorktreeLook {
 }
 
 /** The sessions of the agents running in `worktree` now, in arrival order.
- *  Followers (Teammates, Sub-agents) wear their lead's look: the lead stands
- *  for them. */
+ *  Followers (Teammates, Sub-agents) are left out: their lead stands for them. */
 function sessionsRunningIn(store: AgentStateStore, worktree: { path: string }): string[] {
   const runningThere: string[] = [];
   for (const [, agent] of store) {

@@ -34,7 +34,7 @@ const PART_ORDER: readonly AgentLabelPart[] = [
 
 /** A sub-agent's label keeps the parts it always had, whatever the setting:
  *  its task's title, with its permission dot and its lead's Directory and
- *  branch. It has no name of its own (it wears its lead's look) and no gauge. */
+ *  branch. It has no name of its own and no gauge. */
 const SUBAGENT_PARTS: readonly AgentLabelPart[] = [
   'dot',
   'teamRole',

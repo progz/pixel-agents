@@ -77,13 +77,14 @@ declare global {
         areaLabel: string | null;
         directoryName?: string;
       }>;
-      /** All seats with grid coords + the area their tile falls in — lets a spec
+      /** All seats with grid coords, whether they have a PC + the area their tile falls in — lets a spec
        *  paint an Area over a known seat without hardcoding layout coordinates. */
       getSeats?: () => Array<{
         uid: string;
         col: number;
         row: number;
         areaLabel: string | null;
+        hasPc: boolean;
         assigned: boolean;
       }>;
       /** Drive the real edit-mode tile paint/erase handlers by (col,row),
@@ -335,6 +336,7 @@ export function installTestHooks(officeStateRef: { current: OfficeState | null }
       col: seat.seatCol,
       row: seat.seatRow,
       areaLabel: os.seatZone(uid),
+      hasPc: os.seatWorkstations.has(uid),
       assigned: seat.assigned,
     }));
   };

@@ -460,7 +460,8 @@ function atHome(at: Tile, home: Tile): boolean {
 }
 
 /**
- * A helper (sub-agent) for one frame. It has no chair and never wanders: it
+ * A helper (sub-agent) the office has no seat for (else subagentSeating.ts), for
+ * one frame. It has no chair and never wanders: it
  * stays around `home` — its lead's seat, or the lead itself when the lead has
  * no seat — walks back when home moves, and settles there facing the way its
  * lead does (`facing`): sitting while it works (in the air: there is no chair
@@ -526,8 +527,13 @@ export function updateHelper(
  *  swaps the seated sprite for the standing one and back, so a helper stands
  *  only once it has been idle for HELPER_STAND_UP_DELAY_SEC. */
 function wantsState(ch: Character): CharacterState {
-  const working = ch.isActive || ch.helperIdleSec < HELPER_STAND_UP_DELAY_SEC;
-  return working ? CharacterState.TYPE : CharacterState.IDLE;
+  return isWorking(ch) ? CharacterState.TYPE : CharacterState.IDLE;
+}
+
+/** Whether a character is at work: in its turn or, a helper, in the short gap between two
+ *  tool calls. */
+export function isWorking(ch: Character): boolean {
+  return ch.isActive || (ch.isSubagent && ch.helperIdleSec < HELPER_STAND_UP_DELAY_SEC);
 }
 
 /** Stop on the current tile, facing the lead's way, in the pose the helper's work calls for. */
@@ -547,9 +553,9 @@ function settle(ch: Character, facing: Direction | null): void {
 export function getCharacterSprite(ch: Character, sprites: CharacterSprites): SpriteData {
   switch (ch.state) {
     case CharacterState.TYPE:
-      // Resting in its chair (a turn over, or back from wandering). Helpers have no
-      // chair: they stand once idle, and keep typing through the gaps between tools.
-      if (!ch.isActive && !ch.isSubagent) return sprites.seated[ch.dir];
+      // Resting in its chair (a turn over, or back from wandering). Helpers keep typing
+      // through the gaps between tools; one with no chair stands once idle.
+      if (!isWorking(ch) && (!ch.isSubagent || ch.seatId)) return sprites.seated[ch.dir];
       if (isReadingTool(ch.currentTool)) {
         return sprites.reading[ch.dir][ch.frame % 2];
       }

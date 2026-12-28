@@ -240,13 +240,13 @@ export async function expectGhostedAgents(frame: OverlaySurface, ids: number[]):
 }
 
 /**
- * Assert the named teammate character occupies the free seat closest to its
- * lead. Seats and characters render only on the canvas (no DOM), so this reads
+ * Assert the named teammate character occupies the best free seat by its lead:
+ * at a PC first, then in the lead's Area (then in none), then the closest. Seats and characters render only on the canvas (no DOM), so this reads
  * through the test hooks — the same rationale as getCharacters/getPets.
  *
- * Invariant checked: the teammate took the closest free seat at spawn time, so
- * afterwards no still-free seat may be strictly closer to the lead than the
- * teammate's own seat. Assumes the lead is the only other seated agent (true
+ * Invariant checked: the teammate took the best free seat at spawn time
+ * (chooseSeatNear), so afterwards no still-free seat may rank strictly before
+ * the teammate's own seat. Assumes the lead is the only other seated agent (true
  * for the lead+teammate scenarios that call this).
  */
 export async function expectTeammateSeatedNextToLead(
@@ -257,7 +257,14 @@ export async function expectTeammateSeatedNextToLead(
     interface SeatHooks {
       getCharacters?: () => Array<{ id: number; agentName?: string }>;
       getAgentSeats?: () => Array<{ id: number; seatId: string | null }>;
-      getSeats?: () => Array<{ uid: string; col: number; row: number; assigned: boolean }>;
+      getSeats?: () => Array<{
+        uid: string;
+        col: number;
+        row: number;
+        areaLabel: string | null;
+        hasPc: boolean;
+        assigned: boolean;
+      }>;
     }
     const hooks = (window as { __pixelAgentsTestHooks?: SeatHooks }).__pixelAgentsTestHooks;
     const characters = hooks?.getCharacters?.() ?? [];
@@ -271,16 +278,20 @@ export async function expectTeammateSeatedNextToLead(
     const teammateSeat = teammateSeatId ? seatByUid.get(teammateSeatId) : undefined;
     const leadSeat = leadSeatId ? seatByUid.get(leadSeatId) : undefined;
     if (!teammateSeat || !leadSeat) return { error: 'lead or teammate has no seat' };
-    const dist = (s: { col: number; row: number }): number =>
-      Math.abs(s.col - leadSeat.col) + Math.abs(s.row - leadSeat.row);
-    const teammateDist = dist(teammateSeat);
-    const closerFreeSeat = seats.find((s) => !s.assigned && dist(s) < teammateDist) ?? null;
-    return { error: null, teammateDist, closerFreeSeat };
+    // One number per seat: PC, then Area, then distance (always under 1000).
+    const rank = (s: (typeof seats)[number]): number =>
+      (s.hasPc ? 0 : 10_000) +
+      (s.areaLabel === leadSeat.areaLabel ? 0 : s.areaLabel === null ? 1_000 : 2_000) +
+      Math.abs(s.col - leadSeat.col) +
+      Math.abs(s.row - leadSeat.row);
+    const teammateRank = rank(teammateSeat);
+    const betterFreeSeat = seats.find((s) => !s.assigned && rank(s) < teammateRank) ?? null;
+    return { error: null, teammateRank, betterFreeSeat };
   }, teammateName);
 
   expect(report, 'teammate and lead must both be seated').toMatchObject({ error: null });
-  expect(report, 'no free seat may be closer to the lead than the teammate seat').toMatchObject({
-    closerFreeSeat: null,
+  expect(report, 'no free seat by the lead may be better than the teammate seat').toMatchObject({
+    betterFreeSeat: null,
   });
 }
 
