@@ -16,7 +16,7 @@
  */
 
 import type { ConversationRoom, ConversationRooms } from '../../../../core/src/messages.js';
-import { ROOM_POSTS_MAX } from '../../../../core/src/rooms/constants.js';
+import { ROOM_POSTS_MAX, ROOM_UID_PREFIX } from '../../../../core/src/rooms/constants.js';
 import type { Character, OfficeLayout, Seat } from '../types.js';
 import { chooseSeatNear } from './seatPlacement.js';
 
@@ -297,6 +297,28 @@ export class RoomsController {
       right = Math.max(right, i % cols);
     });
     return top < 0 ? null : { col: left, row: top, cols: right - left + 1 };
+  }
+
+  /** Whether the office generated a piece (a room's desk, chair…), not the user. */
+  isGenerated(uid: string): boolean {
+    return uid.startsWith(ROOM_UID_PREFIX);
+  }
+
+  /** The tiles of the office as the user drew it, the break room: round their
+   *  own furniture (the corridor to the rooms is not), outside every room. */
+  drawnFloor(walkable: readonly Tile[]): Tile[] {
+    const { areaTiles, cols, furniture } = this.world.layout();
+    const own = furniture.filter((f) => !this.isGenerated(f.uid));
+    const rooms = new Set([this.facts.meeting, ...this.facts.rooms.map((r) => r.area)]);
+    const span = (at: (f: { col: number; row: number }) => number) =>
+      own.length > 0 ? [Math.min(...own.map(at)), Math.max(...own.map(at))] : [-Infinity, Infinity];
+    const [left, right] = span((f) => f.col);
+    const [top, bottom] = span((f) => f.row);
+    return walkable.filter(({ col, row }) => {
+      const area = areaTiles?.[row * cols + col];
+      if (area && rooms.has(area)) return false;
+      return col >= left && col <= right && row >= top && row <= bottom;
+    });
   }
 
   // ── What is drawn ──────────────────────────────────────────

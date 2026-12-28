@@ -16,6 +16,10 @@ export {
 
 // ── Character Animation ─────────────────────────────────────
 export const WALK_SPEED_PX_PER_SEC = 48;
+/** With a room per conversation: how long after its last work an agent goes to the
+ *  break room, and how much faster it walks back when it has work again. */
+export const BREAK_DELAY_SEC = 30;
+export const BREAK_RETURN_SPEED = 2;
 export const WALK_FRAME_DURATION_SEC = 0.15;
 export const TYPE_FRAME_DURATION_SEC = 0.3;
 export const WANDER_PAUSE_MIN_SEC = 2.0;

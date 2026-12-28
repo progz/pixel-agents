@@ -46,6 +46,7 @@ import type {
 } from '../types.js';
 import { CharacterState, Direction, PetState, TILE_SIZE, TileType } from '../types.js';
 import { tickBlink } from './blink.js';
+import { BreakRoom } from './breakRoom.js';
 import { BuildoutPlayer } from './buildoutPlayer.js';
 import {
   createCharacter,
@@ -251,6 +252,30 @@ export class OfficeState {
           taken: this.takenTiles({ except: ch.id, destinations: true }),
         }),
       ),
+    sendToSeat: (id) => this.sendToSeat(id),
+  });
+
+  /** Agents with nothing to do, while each conversation has a room (breakRoom.ts). */
+  private readonly breakRoom = new BreakRoom({
+    characters: this.characters,
+    active: () => this.rooms.active,
+    seats: () => this.seats,
+    sofas: () =>
+      [...this.seats].flatMap(([uid, seat]) =>
+        seat.assigned || this.seatWorkstations.has(uid) || this.rooms.isGenerated(uid) ? [] : [uid],
+      ),
+    floor: () => this.rooms.drawnFloor(this.walkableTiles),
+    canWalk: (from, seat) => this.pathToSeat(from, seat).length > 0,
+    walk: (ch, visit, dt, seatId) => {
+      const seat = seatId ? this.seats.get(seatId) : undefined;
+      const key = seat ? `${seat.seatCol},${seat.seatRow}` : '';
+      const blocked = this.blockedTiles.delete(key);
+      const progress = this.withOwnSeatUnblocked(ch, () =>
+        updateVisit(ch, visit, dt, this.tileMap, this.blockedTiles),
+      );
+      if (blocked) this.blockedTiles.add(key);
+      return progress;
+    },
     sendToSeat: (id) => this.sendToSeat(id),
   });
 
@@ -1205,6 +1230,7 @@ export class OfficeState {
     const ch = this.characters.get(id);
     if (!ch) return;
     this.visits.forget(id);
+    this.breakRoom.forget(id);
     if (ch.matrixEffect === 'despawn') return; // already despawning
     // Give the seat up at once: a departing character holds none, so nothing
     // (a layout rebuild included) can mark it taken again during the effect.
@@ -1907,13 +1933,14 @@ export class OfficeState {
         continue; // skip normal FSM while the effect is (or just was) active
       }
 
+      if (!ch.isSubagent) this.breakRoom.update(ch, dt);
       if (ch.isSubagent && this.updateSeatedSubagent(ch, dt)) {
         // In its chair, or on its way there.
       } else if (ch.isSubagent) {
         this.updateStanding(ch, dt);
       } else if (!this.visits.step(ch, dt)) {
         if (this.rooms.active && !ch.seatId) this.updateStanding(ch, dt);
-        else {
+        else if (!this.breakRoom.restAtDesk(ch, dt)) {
           // On no errand: the usual FSM. Temporarily unblock own seat so
           // character can pathfind to it
           this.withOwnSeatUnblocked(ch, () =>
