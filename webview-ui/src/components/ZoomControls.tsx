@@ -14,6 +14,8 @@ import { PixelText } from './ui/PixelText.js';
 interface ZoomControlsProps {
   zoom: number;
   onZoomChange: (zoom: number) => void;
+  /** Show the whole office. */
+  onViewAll: () => void;
   /** The conversation sidebar's toggle, above the zoom buttons (only where there is a sidebar). */
   sidebar?: { open: boolean; onToggle: () => void };
 }
@@ -87,7 +89,7 @@ export function MobileZoomLevel({ zoom }: { zoom: number }) {
   );
 }
 
-export function ZoomControls({ zoom, onZoomChange, sidebar }: ZoomControlsProps) {
+export function ZoomControls({ zoom, onZoomChange, onViewAll, sidebar }: ZoomControlsProps) {
   const flash = useZoomFlash(zoom);
   const [hovered, setHovered] = useState(false);
   // Bumped per toggle: remounts the icon so its pop plays (never on first paint).
@@ -149,6 +151,14 @@ export function ZoomControls({ zoom, onZoomChange, sidebar }: ZoomControlsProps)
             className="left-full top-1/2 -translate-y-1/2 ml-12"
           />
         </div>
+        <Button
+          size="icon_lg"
+          onClick={onViewAll}
+          className="border-border! shadow-pixel"
+          title="View all"
+        >
+          <PixelIcon name="viewAll" />
+        </Button>
       </div>
     </>
   );

@@ -47,6 +47,7 @@ import { handleAgentCharacterEditMessage } from '../officeMcp/agentCharacterEdit
 import { handleAgentLayoutEditMessage } from '../officeMcp/agentLayoutEdits.js';
 import { handleOfficeMcpMessage } from '../officeMcp/officeMcpStore.js';
 import { handlePcShellMessage, usePcShells } from '../pcShells/pcShellStore.js';
+import { takeFirstView } from '../rooms/firstView.js';
 import { takeRoomsNotice } from '../rooms/roomsNotice.js';
 import { isE2E, officeRunsTerminals } from '../runtime.js';
 import { handleExternalAssetsMessage } from '../settings/externalAssetsStore.js';
@@ -442,6 +443,7 @@ export function useExtensionMessages(
           console.log('[Webview] Skipping external layout update — editor has unsaved changes');
           return;
         }
+        if (rooms && takeFirstView(rooms)) os.requestViewAll();
         const rawLayout = msg.layout as OfficeLayout | null;
         const layout = rawLayout && rawLayout.version === 1 ? migrateLayoutColors(rawLayout) : null;
         if (layout && layoutReadyRef.current && rooms && (rooms.active || hadRooms)) {

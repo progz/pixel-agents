@@ -12,7 +12,8 @@ interface CanvasTouchOptions {
    *  (Touch *drags* don't paint — mobile hides the editor.) */
   enabled: boolean;
   zoom: number;
-  onZoomChange: (zoom: number) => void;
+  /** Zoom to a level, keeping what is under this point in place. */
+  onZoomAt: (zoom: number, clientX: number, clientY: number) => void;
   panRef: { current: { x: number; y: number } };
   clampPan: (x: number, y: number) => { x: number; y: number };
   /** A pan began — the camera stops following anything automatically. */
@@ -51,8 +52,6 @@ export function useCanvasTouchGestures(options: CanvasTouchOptions): void {
     let startX = 0;
     let startY = 0;
     let startTime = 0;
-    let panX = 0;
-    let panY = 0;
     let pinchStartDist = 0;
     let pinchStartZoom = 1;
     /** This gesture (first finger down → last finger up) has panned. */
@@ -68,16 +67,16 @@ export function useCanvasTouchGestures(options: CanvasTouchOptions): void {
     const anchorPan = (p: Point) => {
       startX = p.clientX;
       startY = p.clientY;
-      panX = latest.current.panRef.current.x;
-      panY = latest.current.panRef.current.y;
     };
+    // By steps from where the pan is: a zoom moves it too.
     const panTo = (p: Point) => {
       const { panRef, clampPan } = latest.current;
       const dpr = window.devicePixelRatio || 1;
       panRef.current = clampPan(
-        panX + (p.clientX - startX) * dpr,
-        panY + (p.clientY - startY) * dpr,
+        panRef.current.x + (p.clientX - startX) * dpr,
+        panRef.current.y + (p.clientY - startY) * dpr,
       );
+      anchorPan(p);
     };
 
     // The first manual pan of a gesture breaks camera follow — whichever path
@@ -114,14 +113,15 @@ export function useCanvasTouchGestures(options: CanvasTouchOptions): void {
     const onTouchMove = (e: TouchEvent) => {
       e.preventDefault();
       if (mode === 'pinch' && e.touches.length >= 2) {
-        const { zoom, onZoomChange } = latest.current;
+        const { zoom, onZoomAt } = latest.current;
+        const mid = midpoint(e.touches[0], e.touches[1]);
         const proposed = Math.round(
           pinchStartZoom * (distance(e.touches[0], e.touches[1]) / pinchStartDist),
         );
         const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, proposed));
-        if (next !== zoom) onZoomChange(next);
+        if (next !== zoom) onZoomAt(next, mid.clientX, mid.clientY);
         // Two-finger drag also pans, tracked from the midpoint.
-        manualPan(midpoint(e.touches[0], e.touches[1]));
+        manualPan(mid);
         return;
       }
       if (e.touches.length !== 1) return;

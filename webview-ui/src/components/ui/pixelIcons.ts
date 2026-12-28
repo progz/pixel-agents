@@ -377,6 +377,17 @@ export const ICONS = {
     '........',
     '........',
   ],
+  // The four corners of a frame: the whole office in view.
+  viewAll: [
+    '.##..##.',
+    '#......#',
+    '#......#',
+    '........',
+    '........',
+    '#......#',
+    '#......#',
+    '.##..##.',
+  ],
   // A git branch: the trunk's two commits on the left, a branch forking off
   // to its own commit top right (a Worktree's mark).
   trash: [

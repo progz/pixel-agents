@@ -1182,6 +1182,20 @@ export class OfficeState {
     this.cancelGreeterCamera();
   }
 
+  /** Asked to show the whole office; the canvas, which knows its size, does it. */
+  private viewAllRequested = false;
+
+  requestViewAll(): void {
+    this.breakCameraFollow();
+    this.viewAllRequested = true;
+  }
+
+  takeViewAll(): boolean {
+    const requested = this.viewAllRequested;
+    this.viewAllRequested = false;
+    return requested;
+  }
+
   /** Have the camera follow an agent's character (letting go of any piece). */
   followAgent(id: number): void {
     this.cameraTarget = { kind: 'agent', id };

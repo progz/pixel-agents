@@ -32,7 +32,7 @@ With Settings → General → **A Room per Conversation** on (standalone only, p
 
 - A layout change moves no one: whoever sits stays, whoever walks walks on.
 - Looking for a seat happens when one is freed, a desk appears or the facts change, never every frame.
-- `RoomsController.labels()` names each room (Nickname or title, else its Area) over its top wall; `noteGrowth` lets the canvas make up for the centred map growing.
+- `RoomsController.labels()` names each room (Nickname or title, else its Area) over its top wall; `noteGrowth` lets the canvas make up for the centred map growing. The camera moves by itself once only: "View all" as the rooms appear after the user turned the setting on in this office (`rooms/firstView.ts`).
 - `RoomsNotice` shows the `notice` in one line, until closed.
 
 **The break room** (`breakRoom.ts`, local to each office): `BREAK_DELAY_SEC` (30 s) after its last work a main agent or a Teammate goes to the closest free seat without a PC of the drawn office, else walks about there. It stays at its desk while it waits on the user or someone it launched is still in the office at work. Its desk stays its own (`seatId` never changes); it walks back `BREAK_RETURN_SPEED` times as fast. It is an errand on the character's stack, so a Visit or a Message show wins. With rooms on no one wanders otherwise.
