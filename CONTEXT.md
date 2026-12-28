@@ -38,7 +38,7 @@ A character drawn translucent because its agent is headless — the visual short
 _Avoid_: faded, dimmed, transparent, inactive (that's a status)
 
 **Sub-agent**:
-An unnamed piece of delegated work spawned by an agent, visualized with its own character, unlike its parent's, at a desk near its parent. It gives its seat up to a main agent no other seat is free for, and stands by its parent while none is left. Not an Agent (no session of its own) and not a Teammate (no name). It exists only for the duration of its task, which may outlive the parent's turn. Having no name is what makes it a sub-agent.
+An unnamed piece of delegated work spawned by an agent, visualized with its own character, unlike its parent's, at a desk near its parent (in its conversation room, when there are some). It gives its seat up to a main agent no other seat is free for, and stands by its parent while none is left. Not an Agent (no session of its own) and not a Teammate (no name). It exists only for the duration of its task, which may outlive the parent's turn. Having no name is what makes it a sub-agent.
 _Avoid_: subtask (UI label prefix only)
 
 **Team**:
@@ -236,8 +236,20 @@ _Avoid_: zone, region, room (what people call an Area; accept it in requests, do
 **Area mapping**:
 The assignment of a directory to one or more areas. Many directories may share an area. Agents launched into a directory prefer seats inside any of its areas.
 
+**Conversation room**:
+The room the office generates for one open conversation (a main agent, whatever session it runs), when the setting is on: 6 PC desks, growing one by one to 15 as its agents need them. All the conversation's agents work there. It goes shortly after the conversation closes; one the user edits by hand becomes theirs.
+_Avoid_: Area (that's the label it carries), session room
+
+**Meeting room**:
+The one generated room shared by every conversation: 10 PC desks for the agents a conversation room has no desk left for, and for a conversation with no room.
+_Avoid_: overflow room
+
+**Break room**:
+The office as the user drew it, while conversation rooms are on: where a main agent or a Teammate with nothing to do goes, its desk kept.
+_Avoid_: lounge (a part of the default office)
+
 **Buildout**:
-How an agent's layout edit appears in an open office: its character walks to the spot and works there while the new floor, walls and furniture appear one by one outward from it; what the edit removed dissolves in matrix rain. Only a show: the layout is already saved, and an office opened afterwards just shows the result.
+How an agent's layout edit, or a conversation room's change, appears in an open office: the agent's character walks to the spot and works there while the new floor, walls and furniture appear one by one outward from it; what the edit removed dissolves in matrix rain. Only a show: the layout is already saved, and an office opened afterwards just shows the result.
 _Avoid_: animation (too generic), construction
 
 **Furniture**:
@@ -278,7 +290,7 @@ An animated creature that lives in the office and belongs to no agent. Purely de
 _Avoid_: mascot, animal
 
 **Wander**:
-The stroll a character takes away from its seat while its agent is done. Characters whose agents are waiting for input or awaiting a permission stay seated.
+The stroll a character takes away from its seat while its agent is done. Characters whose agents are waiting for input or awaiting a permission stay seated. With conversation rooms on, the break room takes its place.
 _Avoid_: roam, patrol
 
 **Visit**:
