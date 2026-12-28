@@ -1,0 +1,300 @@
+/** Conversation rooms, the office's half: who sits where (roomsController.ts). */
+
+import assert from 'node:assert/strict';
+
+import { beforeAll, test } from 'vitest';
+
+import { MEETING_POSTS, MEETING_ROOM_LABEL } from '../../core/src/rooms/index.js';
+import { fitText } from '../src/office/engine/roomLabels.js';
+import { dismissRoomsNotice, roomsNotice, takeRoomsNotice } from '../src/rooms/roomsNotice.js';
+import { loadOffice, RoomsOffice } from './helpers/roomsOffice.js';
+
+const MEETING = MEETING_ROOM_LABEL;
+
+beforeAll(loadOffice);
+
+/** Enough for a Buildout and a walk across a room. */
+const SETTLE = 15;
+
+test('three conversations each work in a room of their own', () => {
+  const o = new RoomsOffice();
+  for (const id of [1, 2, 3]) o.open(id);
+  o.run(SETTLE);
+  const zones = [1, 2, 3].map((id) => o.zone(o.ch(id)));
+  assert.deepEqual(
+    zones,
+    [1, 2, 3].map((id) => o.area(id)),
+  );
+  assert.equal(new Set(zones).size, 3);
+  for (const id of [1, 2, 3]) assert.ok(o.isSeated(o.ch(id)));
+  o.checkSeats();
+});
+
+test('a new agent stands in its room while it is built, then sits', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  assert.equal(o.ch(1).seatId, null);
+  assert.equal(o.standsIn(o.ch(1)), o.area(1));
+  o.run(SETTLE);
+  assert.ok(o.isSeated(o.ch(1)));
+});
+
+test('five sub-agents sit in their room as it is', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  o.run(SETTLE);
+  const { writes } = o;
+  const subs = o.spawn(1, 5);
+  o.sync();
+  assert.equal(o.writes, writes);
+  for (const id of subs) assert.equal(o.standsIn(o.ch(id)), o.area(1));
+  o.run(SETTLE);
+  for (const id of subs) {
+    assert.equal(o.zone(o.ch(id)), o.area(1));
+    assert.ok(o.isSeated(o.ch(id)));
+  }
+  o.checkSeats();
+});
+
+test('eight at once: one change of the layout, nine posts, all seated', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  o.run(SETTLE);
+  const { writes } = o;
+  const subs = o.spawn(1, 8);
+  assert.equal(subs.filter((id) => !o.ch(id).seatId).length, 3); // they wait
+  assert.ok(subs.every((id) => o.standsIn(o.ch(id)) === o.area(1)));
+  o.sync();
+  assert.equal(o.writes, writes + 1);
+  assert.equal(o.posts(1), 9);
+  o.run(SETTLE);
+  for (const id of [1, ...subs]) {
+    assert.equal(o.zone(o.ch(id)), o.area(1));
+    assert.ok(o.isSeated(o.ch(id)));
+  }
+  o.checkSeats();
+});
+
+test('a room growing moves no one who is in it', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  o.open(2);
+  o.run(SETTLE);
+  for (let i = 0; i < 12; i++) {
+    const [sub] = o.spawn(1, 1, `one-by-one-${i}-`);
+    const others = [...o.os.characters.values()].filter((ch) => ch.id !== sub);
+    const before = others.map((ch) => [ch.id, ch.seatId, ch.x, ch.y, ch.state]);
+    o.sync();
+    o.run(0.1);
+    assert.deepEqual(
+      others.map((ch) => [ch.id, ch.seatId, ch.x, ch.y, ch.state]),
+      before,
+    );
+    o.run(SETTLE);
+    assert.ok(o.isSeated(o.ch(sub)), `sub ${i}`);
+    assert.equal(o.zone(o.ch(sub)), o.area(1));
+  }
+  assert.equal(o.posts(1), 13);
+  o.checkSeats();
+});
+
+test('seventeen: fifteen posts, three straight to the meeting room, side by side', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  o.run(SETTLE);
+  const subs = o.spawn(1, 17);
+  const over = subs.filter((id) => o.zone(o.ch(id)) === MEETING);
+  assert.equal(over.length, 3);
+  assert.ok(over.every((id) => o.standsIn(o.ch(id)) === MEETING));
+  o.sync();
+  assert.equal(o.posts(1), 15);
+  o.run(SETTLE);
+  const zones = subs.map((id) => o.zone(o.ch(id)));
+  assert.equal(zones.filter((z) => z === o.area(1)).length, 14);
+  assert.equal(zones.filter((z) => z === MEETING).length, 3);
+  assert.ok(subs.every((id) => o.isSeated(o.ch(id))));
+  o.checkSeats();
+
+  // One in the meeting room stays there though a desk of its room is freed.
+  const inRoom = subs.findIndex((id) => o.zone(o.ch(id)) === o.area(1));
+  o.os.removeSubagent(1, `t${inRoom}`);
+  o.run(SETTLE);
+  assert.ok(over.every((id) => o.zone(o.ch(id)) === MEETING));
+});
+
+test('the posts of those who left serve the next ones', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  o.run(SETTLE);
+  o.spawn(1, 8);
+  o.sync();
+  o.run(SETTLE);
+  const { writes } = o;
+  o.os.removeAllSubagents(1);
+  o.sync();
+  o.run(SETTLE);
+  const subs = o.spawn(1, 8, 'again');
+  o.sync();
+  o.run(SETTLE);
+  assert.equal(o.writes, writes);
+  assert.ok(subs.every((id) => o.isSeated(o.ch(id)) && o.zone(o.ch(id)) === o.area(1)));
+  o.checkSeats();
+});
+
+test('two conversations overflowing at once, a full meeting room, then freed posts', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  o.open(2);
+  o.run(SETTLE);
+  // Neither room can grow (walled in): 5 more each, then the meeting room's 10.
+  o.sync({ canGrow: false });
+  const a = o.spawn(1, 12, 'a');
+  const b = o.spawn(2, 8, 'b');
+  const c = o.spawn(1, 2, 'c');
+  o.run(SETTLE);
+  const meeting = [...a, ...b].filter((id) => o.zone(o.ch(id)) === MEETING);
+  assert.equal(meeting.length, MEETING_POSTS);
+  for (const id of c) {
+    assert.equal(o.ch(id).seatId, null);
+    assert.equal(o.standsIn(o.ch(id)), o.area(1), 'waits in its own room');
+  }
+  o.checkSeats();
+
+  // A post of its room goes to the first who waits, one of the meeting room to the next.
+  o.os.removeSubagent(1, `a${a.findIndex((id) => o.zone(o.ch(id)) === o.area(1))}`);
+  o.run(1);
+  assert.equal(o.zone(o.ch(c[0])), o.area(1));
+  assert.equal(o.ch(c[1]).seatId, null);
+  o.os.removeSubagent(2, `b${b.findIndex((id) => o.zone(o.ch(id)) === MEETING)}`);
+  o.run(1);
+  assert.equal(o.zone(o.ch(c[1])), MEETING);
+  o.run(60);
+  assert.ok(c.every((id) => o.isSeated(o.ch(id))));
+  o.checkSeats();
+});
+
+test('a Teammate and its sub-agents work in the room of its Lead', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  o.run(SETTLE);
+  o.os.addAgent(5, 0, 0, undefined, true, undefined, 1);
+  o.os.setTeamInfo(5, 'team', 'reviewer', false, 1);
+  const [sub] = o.spawn(5, 1);
+  o.sync();
+  o.run(SETTLE);
+  assert.equal(o.zone(o.ch(5)), o.area(1));
+  assert.equal(o.zone(o.ch(sub)), o.area(1));
+});
+
+test('a session found to be a Teammate leaves its room for its Lead’s', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  o.open(2);
+  o.run(SETTLE);
+  o.os.setTeamInfo(2, 'team', 'reviewer', false, 1);
+  o.sync();
+  o.run(60);
+  assert.equal(o.zone(o.ch(2)), o.area(1));
+  assert.ok(o.isSeated(o.ch(2)));
+  o.checkSeats();
+});
+
+test('without space for its room, a conversation works in the meeting room', () => {
+  const o = new RoomsOffice();
+  let id = 1;
+  do o.open(id);
+  while (o.area(id++) !== undefined);
+  const last = id - 1;
+  const [sub] = o.spawn(last, 1);
+  o.sync();
+  o.run(60);
+  assert.equal(o.zone(o.ch(last)), MEETING);
+  assert.equal(o.zone(o.ch(sub)), MEETING);
+  assert.ok(o.isSeated(o.ch(sub)));
+
+  // A conversation closes: its room makes one for the agent that had none.
+  o.os.removeAgent(1);
+  o.sync();
+  o.run(90);
+  assert.equal(o.zone(o.ch(last)), o.area(last));
+  assert.ok(o.isSeated(o.ch(last)));
+  assert.equal(o.zone(o.ch(sub)), MEETING); // settled there
+  o.checkSeats();
+});
+
+test('the setting turned on moves everyone to their rooms, off back to the office', () => {
+  const o = new RoomsOffice();
+  for (const id of [1, 2]) o.os.addAgent(id, 0, 0, undefined, true);
+  const [sub] = o.spawn(1, 1);
+  o.sync();
+  o.run(90);
+  for (const id of [1, 2]) assert.ok(o.isSeated(o.ch(id)) && o.zone(o.ch(id)) === o.area(id));
+  assert.equal(o.zone(o.ch(sub)), o.area(1));
+
+  o.sync({ on: false });
+  o.run(30);
+  assert.ok(![...o.os.seats.keys()].some((uid) => uid.startsWith('room-')));
+  for (const id of [1, 2, sub]) {
+    const ch = o.ch(id);
+    assert.ok(ch.seatId);
+    assert.notEqual(o.os.getLayout().tiles[ch.tileRow * o.os.getLayout().cols + ch.tileCol], 255);
+  }
+});
+
+test('a saved seat is kept in its own room only', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  o.open(2);
+  o.run(SETTLE);
+  const mine = [...o.os.seats.keys()].filter((uid) => o.os.seatZone(uid) === o.area(1));
+  const theirs = [...o.os.seats.keys()].filter((uid) => o.os.seatZone(uid) === o.area(2));
+  o.os.syncAgent(1, 0, 0, theirs[3]);
+  assert.equal(o.zone(o.ch(1)), o.area(1));
+  o.os.syncAgent(1, 0, 0, mine[3]);
+  assert.equal(o.ch(1).seatId, mine[3]);
+});
+
+test('sub-agents come back to their own seats after a resync', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  o.run(SETTLE);
+  const seats = o.spawn(1, 4).map((id) => o.ch(id).seatId);
+  o.run(SETTLE);
+  o.os.detachSubagentsForResync();
+  assert.deepEqual(
+    o.spawn(1, 4).map((id) => o.ch(id).seatId),
+    seats,
+  );
+  o.checkSeats();
+});
+
+test('the rooms are named, and their growth told once to the camera', () => {
+  const o = new RoomsOffice();
+  assert.deepEqual(o.os.rooms.labels(), []);
+  const before = o.os.getLayout();
+  o.open(1);
+  assert.deepEqual(
+    o.os.rooms.labels().map((l) => l.text),
+    [o.area(1), MEETING],
+  );
+  const after = o.os.getLayout();
+  o.os.rooms.noteGrowth(before, after);
+  assert.deepEqual(o.os.rooms.takeGrowth(), {
+    cols: after.cols - before.cols,
+    rows: after.rows - before.rows,
+  });
+  assert.equal(o.os.rooms.takeGrowth(), null);
+  assert.equal(
+    fitText('abcdefgh', 5, (t) => t.length),
+    'abcd…',
+  );
+});
+
+test('the notice shows once, until it is closed', () => {
+  const full = { active: true, rooms: [], notice: 'full' as const };
+  takeRoomsNotice(full);
+  assert.equal(roomsNotice(), 'full');
+  dismissRoomsNotice();
+  takeRoomsNotice({ ...full });
+  assert.equal(roomsNotice(), null);
+});

@@ -16,6 +16,10 @@ export {
 
 // ── Character Animation ─────────────────────────────────────
 export const WALK_SPEED_PX_PER_SEC = 48;
+/** With a room per conversation: how long after its last work an agent goes to the
+ *  break room, and how much faster it walks back when it has work again. */
+export const BREAK_DELAY_SEC = 30;
+export const BREAK_RETURN_SPEED = 2;
 export const WALK_FRAME_DURATION_SEC = 0.15;
 export const TYPE_FRAME_DURATION_SEC = 0.3;
 export const WANDER_PAUSE_MIN_SEC = 2.0;
@@ -211,6 +215,13 @@ export const AREA_ACTIVE_ALPHA_MULTIPLIER = 1.6;
 export const AREA_LABEL_FONT_SIZE_PX = 14;
 /** Minimum on-screen label size to keep labels legible at low zoom. */
 export const AREA_LABEL_MIN_FONT_SIZE_PX = 12;
+/** The name over a conversation's room: its size (pre-zoom), its least on screen, its
+ *  colours, and the plate round it (a share of its size). */
+export const ROOM_LABEL_FONT_SIZE_PX = 8;
+export const ROOM_LABEL_MIN_FONT_SIZE_PX = 14;
+export const ROOM_LABEL_PLATE_COLOR = '#14141f';
+export const ROOM_LABEL_PADDING = 0.35;
+export const ROOM_LABEL_COLOR = '#ffffff';
 /** Alpha of the area label text. */
 export const AREA_LABEL_ALPHA = 1.0;
 /** Fallback label color when an area has no color set (shouldn't happen in practice). */

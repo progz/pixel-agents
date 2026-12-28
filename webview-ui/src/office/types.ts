@@ -241,6 +241,8 @@ export interface Character extends Blinker {
    *  Message show or Buildout work above): while any, the top one — not its
    *  agent's work or the wander AI — moves it (engine/visitsController.ts). */
   errands?: Errand[];
+  /** On its way back to work from the break room, faster than it usually walks. */
+  hurries?: boolean;
   /** A Message's gist said where it stands (reduced motion, or no one to walk
    *  to), and the seconds it still shows. */
   saying?: { gist: string; left: number } | null;

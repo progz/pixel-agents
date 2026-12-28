@@ -10,6 +10,7 @@ import type {
   AgentMessageShow,
   AgentVisit,
   AgentWorktree,
+  ConversationRooms,
   Directory,
   GridShift,
   HooksConsentRequest,
@@ -46,10 +47,11 @@ import { handleAgentCharacterEditMessage } from '../officeMcp/agentCharacterEdit
 import { handleAgentLayoutEditMessage } from '../officeMcp/agentLayoutEdits.js';
 import { handleOfficeMcpMessage } from '../officeMcp/officeMcpStore.js';
 import { handlePcShellMessage, usePcShells } from '../pcShells/pcShellStore.js';
+import { takeRoomsNotice } from '../rooms/roomsNotice.js';
 import { isE2E, officeRunsTerminals } from '../runtime.js';
 import { handleExternalAssetsMessage } from '../settings/externalAssetsStore.js';
 import { handleHooksStatusMessage } from '../settings/hooksStatusStore.js';
-import { handleSettingsMessage } from '../settings/settingsStore.js';
+import { handleSettingsMessage, setOwnSettings } from '../settings/settingsStore.js';
 import { handleSignInMessage } from '../signIn/signInStore.js';
 import { transport } from '../transport/index.js';
 import { onReconnect } from '../transport/onReconnect.js';
@@ -427,6 +429,14 @@ export function useExtensionMessages(
       }
 
       if (msg.type === 'layoutLoaded') {
+        // Whose room is whose: known even while the editor holds its own layout.
+        const rooms = msg.conversationRooms as ConversationRooms | undefined;
+        const hadRooms = os.rooms.active;
+        if (rooms) {
+          os.setRooms(rooms);
+          takeRoomsNotice(rooms);
+          if (rooms.active) setOwnSettings({ conversationRooms: true });
+        }
         // Skip external layout updates while editor has unsaved changes
         if (layoutReadyRef.current && isEditDirty?.()) {
           console.log('[Webview] Skipping external layout update — editor has unsaved changes');
@@ -434,6 +444,11 @@ export function useExtensionMessages(
         }
         const rawLayout = msg.layout as OfficeLayout | null;
         const layout = rawLayout && rawLayout.version === 1 ? migrateLayoutColors(rawLayout) : null;
+        if (layout && layoutReadyRef.current && rooms && (rooms.active || hadRooms)) {
+          // News of the rooms alone: the layout is the one shown, maybe still building.
+          if (JSON.stringify(layout) === JSON.stringify(os.getLayout())) return;
+          os.rooms.noteGrowth(os.getLayout(), layout);
+        }
         if (layout) {
           // An agent's edit builds in (the Buildout) in an office already showing
           // the layout, unless the user prefers reduced motion: then, like any

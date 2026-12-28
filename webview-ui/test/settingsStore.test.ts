@@ -48,6 +48,7 @@ test('the defaults before any snapshot', () => {
   assert.equal(s.watchAllSessions, false);
   assert.equal(s.ghostHeadlessAgents, false);
   assert.equal(s.showAreas, false);
+  assert.equal(s.conversationRooms, null);
   assert.equal(s.showHostDirectories, false);
   assert.equal(s.uploadDirectory, null);
 });

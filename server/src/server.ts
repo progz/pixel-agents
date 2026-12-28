@@ -19,6 +19,7 @@ import { createHttpServer } from './httpServer.js';
 import type { OfficeMcpFeature } from './mcp/composeOfficeMcp.js';
 import type { PcShellRegistry, PcShellView } from './pcShells.js';
 import { isProcessRunning } from './processAlive.js';
+import type { ConversationRooms } from './rooms/conversationRooms.js';
 import type { ServerConfig, StandaloneAccess } from './serverConfig.js';
 import { isServerConfig, isServerTarget, sameStandaloneAccess } from './serverConfig.js';
 import { loadOrCreateStandaloneToken } from './serverToken.js';
@@ -92,6 +93,8 @@ export class PixelAgentsServer {
      *  it is told it has none: that one serves its own agents, so this office
      *  offers no MCP. */
     officeMcp?: OfficeMcpFeature;
+    /** The conversation rooms (standalone only). */
+    rooms?: ConversationRooms;
   }): Promise<ServerConfig> {
     const embedded = options?.embedded ?? true;
     const wantsSpa = !embedded;
@@ -162,6 +165,7 @@ export class PixelAgentsServer {
       packageRoot: options?.packageRoot,
       allowedHosts: standalone?.allowedHosts,
       officeMcp: options?.officeMcp,
+      rooms: options?.rooms,
     });
     options?.officeMcp?.setEndpoint(officeMcpEndpoint(host, port));
 

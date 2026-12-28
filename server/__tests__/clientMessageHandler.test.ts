@@ -1478,6 +1478,7 @@ describe('clientMessageHandler: read-only (untokened) clients', () => {
       { type: 'reloadExternalAssets' },
       { type: 'saveAreaMappings', mappings: { Lab: ['project'] } },
       { type: 'setShowAreas', enabled: true },
+      { type: 'setConversationRooms', enabled: true },
       { type: 'setPermissionMode', mode: 'skip' },
       { type: 'saveCardOrder', order: [2, 1] },
       { type: 'saveDirectory', name: 'Project', path: directory },

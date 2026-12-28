@@ -19,12 +19,14 @@ core/                          Protocol + interface definitions (zero runtime si
   src/layout/                  The layout, pure, shared by editor and server (types, catalog, editOps, serializer, workstations)
   src/furniture/               The furniture contract (docs/adr/0005): the `interactive` block, ONE validator, ONE rule set
   src/characters/              The character model (art, slot table, renderer, profiles), shared by webview and server
+  src/rooms/                   Conversation rooms, planned (pure)
   src/tutorial/                TUTORIAL_QUESTS
 
 server/                        Lifecycle runtime + Fastify HTTP/WS server
   src/providers/hook/claude/   Reference HookProvider — the only place that knows Claude specifics
   src/mcp/                     The Pixel Office MCP
   src/tutorial/                The tutorial
+  src/rooms/                   Conversation rooms, applied to the layout
   src/terminal/                Standalone terminals, the PC shells' backend, files sent to a terminal
   src/worktree*.ts             Worktrees (worktreeGit.ts is the ONLY code that runs git)
   src/agentRuntime.ts          Lifecycle core; agentStateStore.ts, sessionRouter.ts, hookEventHandler.ts beside it
@@ -66,6 +68,7 @@ scripts/                       generate-messages.ts (AsyncAPI → messages.ts), 
 | Recent conversations                     | `docs/design/conversations.md`                                                   |
 | Office UI                                | `docs/design/office-ui.md`                                                       |
 | Layout editor                            | `docs/design/layout-editor.md`                                                   |
+| Conversation rooms, the break room       | `docs/design/conversation-rooms.md`                                              |
 | Assets, furniture, tiles, sprites        | `docs/design/asset-system.md`                                                    |
 | Standalone terminal                      | `docs/design/standalone-terminal.md`                                             |
 
@@ -109,7 +112,7 @@ Adding a new CLI integration is one subdirectory under `server/src/providers/hoo
 
 `core/asyncapi.yaml` is the contract. Pinned to **3.0.0** because `@asyncapi/modelina@5.10.1` declares `supportedVersions: ['3.0.0']` only; bumping to 3.1.0 produces `export type Root = any`. Revisit when Modelina ships 3.1.0 support.
 
-- **71 ServerMessage variants** (server → client) and **60 ClientMessage variants** (client → server). **`docs/design/protocol.md` lists every one by area, with what it carries and who receives it — read it before adding or changing a message**, and update it and these counts in the same change.
+- **71 ServerMessage variants** (server → client) and **61 ClientMessage variants** (client → server). **`docs/design/protocol.md` lists every one by area, with what it carries and who receives it — read it before adding or changing a message**, and update it and these counts in the same change.
 - **A new ClientMessage is privileged by default**: an unprivileged (view-only) connection may send `webviewReady` and nothing else (see "HTTP + WebSocket Server").
 - **Who hears what**: account and machine data (usage, PC shells, external assets, worktrees, the MCP's status, the tutorial) go to privileged sockets only; an answer or a refusal goes to its sender alone; a broadcast is never replayed, so whatever a late office needs is in the connect snapshot.
 
@@ -235,6 +238,8 @@ Per-agent runtime data: provider reference, session key, transcript-fallback fie
   vscode-state.json        { agents, seats, cardOrder }
   standalone-state.json    { agents, seats, cardOrder, pcShells }  (`pcShells`: the live PC shells `{ id, uid, furnitureType, directoryName?, cwd }`, reattached under their ids after a restart where the PTY host kept their terminals, dropped at restore where none did; an agent in a Worktree keeps `worktree: { name, path, branch }`, one launched with a Nickname `nickname`; an older save's `homeWorktree` is ignored — the registry's `sessionIds` say which Worktrees a session holds)
   layout.json              OfficeLayout (shared across surfaces)
+  conversation-rooms.json  Conversation rooms: the plan's state, each room's session, the server that owns them (only while the setting is on)
+  layout.before-rooms.json The layout before the first conversation room (a copy for the user, never read back)
   characters.json          CharacterProfile[] (shared across surfaces; absent = the six defaults)
   wardrobe-items.json      WardrobeItem[]: custom items saved from the pixel editor (absent = none)
   server.json              { port, pid, authToken }
@@ -407,6 +412,15 @@ Toggle via the "Layout" button. Tools: Select (default), Floor paint, Wall paint
 - **Desks carry their riders, and a selection acts as one group**: move, rotate, copy and delete take the whole group, which must fit or nothing happens.
 - **Erase sets tiles to VOID and deletes the furniture under the stroke**; a ghost border grows the grid one tile at a time (default 20×11, max 64×64).
 - **Layout model**: `{ version: 1, cols, rows, tiles, furniture, tileColors?, wallSets? }`, persisted by a debounced `saveLayout` → `~/.pixel-agents/layout.json`.
+
+## Conversation rooms
+
+**Full reference: `docs/design/conversation-rooms.md` — read it before touching `core/src/rooms/`, `server/src/rooms/`, `roomsController.ts` or `breakRoom.ts`.**
+
+Settings → A Room per Conversation (standalone only, off by default): a generated room per open conversation, one shared meeting room, and the drawn office as the break room.
+
+- **The server alone builds them**: core's pure, idempotent `planRooms` over the saved layout, applied by `ConversationRooms`; never while an editor holds unsaved changes, never over what the user drew; a room edited by hand becomes theirs. One server owns the rooms of a shared layout.
+- **The office alone seats agents** (`RoomsController`), by the facts on `layoutLoaded.conversationRooms`.
 
 ## Asset System
 

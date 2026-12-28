@@ -124,6 +124,7 @@ export type ClientMessage =
   | SaveAreaMappings
   | SaveCardOrder
   | SetShowAreas
+  | SetConversationRooms
   | SetDiscordInvite
   | SetPermissionMode
   | SetShowHostDirectories
@@ -331,6 +332,7 @@ export interface LayoutLoaded {
   wasReset?: boolean;
   buildout?: LayoutBuildout;
   shift?: GridShift;
+  conversationRooms?: ConversationRooms;
 }
 
 export interface LayoutBuildout {
@@ -342,6 +344,23 @@ export interface GridShift {
   col: number;
   row: number;
 }
+
+export interface ConversationRooms {
+  active: boolean;
+  meeting?: string;
+  rooms: ConversationRoom[];
+  notice?: ConversationRoomsNotice;
+}
+
+export interface ConversationRoom {
+  agentId: number;
+  area?: string;
+  name: string;
+  title?: string;
+  canGrow: boolean;
+}
+
+export type ConversationRoomsNotice = 'full' | 'closed';
 
 export interface AgentLayoutEditStatus {
   type: 'agentLayoutEditStatus';
@@ -540,6 +559,7 @@ export interface SettingsLoaded {
   ghostHeadlessAgents: boolean;
   hooksEnabled: boolean;
   showAreas: boolean;
+  conversationRooms?: boolean;
   permissionMode: PermissionMode;
   offeredPermissionModes: PermissionMode[];
   showHostDirectories: boolean;
@@ -1213,6 +1233,11 @@ export interface SaveCardOrder {
 
 export interface SetShowAreas {
   type: 'setShowAreas';
+  enabled: boolean;
+}
+
+export interface SetConversationRooms {
+  type: 'setConversationRooms';
   enabled: boolean;
 }
 

@@ -1,5 +1,6 @@
 import { findPath } from '../../../../core/src/layout/tileMap.js';
 import {
+  BREAK_RETURN_SPEED,
   DEFAULT_MAX_CONTEXT_TOKENS,
   HELPER_FOLLOW_RADIUS_TILES,
   HELPER_STAND_UP_DELAY_SEC,
@@ -329,7 +330,8 @@ function stepAlongPath(ch: Character, dt: number): void {
   const nextTile = ch.path[0];
   ch.dir = directionBetween(ch.tileCol, ch.tileRow, nextTile.col, nextTile.row);
 
-  ch.moveProgress += (WALK_SPEED_PX_PER_SEC / TILE_SIZE) * dt;
+  const speed = WALK_SPEED_PX_PER_SEC * (ch.hurries ? BREAK_RETURN_SPEED : 1);
+  ch.moveProgress += (speed / TILE_SIZE) * dt;
 
   const fromCenter = tileCenter(ch.tileCol, ch.tileRow);
   const toCenter = tileCenter(nextTile.col, nextTile.row);

@@ -45,6 +45,7 @@ export const KEY_LAST_SEEN_VERSION = 'pixel-agents.lastSeenVersion';
 export const KEY_GHOST_HEADLESS_AGENTS = 'pixel-agents.ghostHeadlessAgents';
 export const KEY_WATCH_ALL_SESSIONS = 'pixel-agents.watchAllSessions';
 export const KEY_SHOW_AREAS = 'pixel-agents.showAreas';
+export const KEY_CONVERSATION_ROOMS = 'pixel-agents.conversationRooms';
 export const KEY_UPLOAD_DIRECTORY = 'pixel-agents.uploadDirectory';
 export const KEY_DISCORD_INVITE = 'pixel-agents.discordInvite';
 
@@ -240,7 +241,7 @@ function applySetting<M>(
  */
 export function settingsSnapshot(
   adapter: StateAdapter | undefined,
-  options: { extensionVersion: string; uploadDirectory?: boolean },
+  options: { extensionVersion: string; uploadDirectory?: boolean; conversationRooms?: boolean },
 ): SettingsLoaded {
   return {
     type: 'settingsLoaded',
@@ -255,6 +256,9 @@ export function settingsSnapshot(
     // hooks tooltip gate.
     hooksEnabled: getHooksEnabled(claudeProvider.id),
     showAreas: adapter?.getSetting(KEY_SHOW_AREAS, false) ?? false,
+    ...(options.conversationRooms
+      ? { conversationRooms: adapter?.getSetting(KEY_CONVERSATION_ROOMS, false) ?? false }
+      : {}),
     permissionMode: permissionModeOf(adapter),
     offeredPermissionModes: offeredPermissionModes(claudeProvider),
     showHostDirectories: adapter?.getSetting(KEY_SHOW_HOST_DIRECTORIES, false) ?? false,

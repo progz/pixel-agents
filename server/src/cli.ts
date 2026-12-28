@@ -46,6 +46,7 @@ import {
   hookProviderById,
   hookProviders,
 } from './providers/index.js';
+import { ConversationRooms } from './rooms/conversationRooms.js';
 import { PixelAgentsServer } from './server.js';
 import { ptyAgentTerminals } from './terminal/agentTerminals.js';
 import { StandalonePcShells } from './terminal/pcShells.js';
@@ -500,6 +501,10 @@ async function main(): Promise<void> {
       console.log(`[Pixel Agents] Reattached ${reattachedShells.length} running PC shell(s)`);
     }
 
+    // A room per conversation, once switched on. Before the server listens: it hears
+    // of an agent ahead of any office, so the room is there first.
+    const rooms = new ConversationRooms({ store, provider: claudeProvider, places });
+
     const config = await server.start({
       store,
       runtime,
@@ -517,6 +522,7 @@ async function main(): Promise<void> {
       allowedHosts: args.allowedHosts,
       rotateToken: args.rotateToken,
       officeMcp,
+      rooms,
     });
     currentConfig = { port: config.port, token: config.token };
     if (args.rotateToken) {
@@ -630,6 +636,7 @@ async function main(): Promise<void> {
       characterProfilesWatcher.dispose();
       cliSignIns.dispose();
       autoResume.dispose();
+      rooms.dispose();
       // Every agent's token dies with this server (and its config files go).
       officeMcp.dispose();
       // With the PTY host, stop, not dispose: the saved list keeps whoever is
