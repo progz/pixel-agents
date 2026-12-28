@@ -68,6 +68,7 @@ import {
 } from './providers/hook/consentGate.js';
 import { claudeProvider, hookProviderById, hookProviders } from './providers/index.js';
 import { recentCharactersMessage } from './recentCharacters.js';
+import type { ConversationRooms } from './rooms/conversationRooms.js';
 import { parseUploadDirectory } from './terminal/fileUploads.js';
 import { closeStandaloneAgent } from './terminal/standaloneClose.js';
 import {
@@ -141,6 +142,9 @@ export interface ClientMessageContext {
    *  lock and the editor's "Undo <agent>'s edit" are answered. Absent = no MCP,
    *  those messages ignored. */
   officeMcp?: OfficeMcpFeature;
+  /** The conversation rooms (standalone only): their setting, and the layout's saves
+   *  and editors they wait for. Absent = the setting is not offered. */
+  rooms?: ConversationRooms;
   /** This connection, as the editing lock keys its report (dropped when it closes). */
   client?: object;
 }
@@ -251,6 +255,11 @@ export function handleClientMessage(
   if (!ctx.privileged && msg.type !== 'webviewReady') {
     refuseReadOnly(msg, send, ctx);
     return;
+  }
+
+  // The rooms wait for unsaved layout changes too, with or without the MCP.
+  if (msg.type === 'layoutEditing' && ctx.client && typeof msg.dirty === 'boolean') {
+    ctx.rooms?.setEditing(ctx.client, msg.dirty);
   }
 
   // The Pixel Office MCP's own messages (its consent, its switches, the editing
@@ -392,7 +401,12 @@ export function handleClientMessage(
         writeLayoutToFile(msg.layout as Record<string, unknown>, { reportToWatchers: true });
         // An editor save over an agent's edit takes away what its undo would restore.
         ctx.officeMcp?.layoutSaved();
+        ctx.rooms?.layoutSaved();
       }
+      break;
+
+    case 'setConversationRooms':
+      if (typeof msg.enabled === 'boolean') ctx.rooms?.setEnabled(msg.enabled);
       break;
 
     case 'saveCharacterProfiles':
@@ -553,7 +567,7 @@ export function handleClientMessage(
       if (stored !== null && adapter) adapter.setSetting(KEY_UPLOAD_DIRECTORY, stored);
       // The field shows the folder as it now stands: the new one resolved, the
       // default after a reset, the old one when the path was refused.
-      send({ ...standaloneSettings(adapter) });
+      send({ ...standaloneSettings(adapter, ctx.rooms !== undefined) });
       break;
     }
 
@@ -722,7 +736,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
 
   // 4. Settings (from adapter, with sensible defaults when adapter is absent)
   const cfg = readConfig();
-  const settings = standaloneSettings(adapter);
+  const settings = standaloneSettings(adapter, ctx.rooms !== undefined);
   const { watchAllSessions, hooksEnabled } = settings;
   send({ ...settings });
 
@@ -810,6 +824,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
 
   // 5. Restore persisted external agents (standalone only; VS Code handles its own restore)
   runtime?.restoreExternalAgents();
+  ctx.rooms?.agentsRestored();
 
   // 6. Existing agents (either just restored, or from VS Code adapter if present)
   const agentIds: number[] = [];
@@ -855,7 +870,11 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   // 7. Layout last (see step 3): flushes the webview's buffered existingAgents
   // into characters once seats are rebuilt.
   const savedLayout = readLayoutFromFile();
-  send({ type: 'layoutLoaded', layout: savedLayout ?? cache?.defaultLayout ?? null });
+  send({
+    type: 'layoutLoaded',
+    layout: savedLayout ?? cache?.defaultLayout ?? null,
+    ...(ctx.rooms ? { conversationRooms: ctx.rooms.snapshot(ctx.privileged === true) } : {}),
+  });
 
   // 8. Agent state, AFTER layoutLoaded -- the characters they target only
   // exist once the layout flush creates them. Without this a reconnecting
@@ -883,10 +902,11 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
  * on connect, and re-sent to a read-only client whose setting change was
  * refused (refuseReadOnly), so its optimistic toggle snaps back to the truth.
  */
-function standaloneSettings(adapter: StateAdapter | undefined) {
+function standaloneSettings(adapter: StateAdapter | undefined, conversationRooms: boolean) {
   return settingsSnapshot(adapter, {
     extensionVersion: process.env.PIXEL_AGENTS_VERSION ?? '',
     uploadDirectory: true,
+    conversationRooms,
   });
 }
 
@@ -927,10 +947,11 @@ function refuseReadOnly(
     case 'setGhostHeadlessAgents':
     case 'setWatchAllSessions':
     case 'setShowAreas':
+    case 'setConversationRooms':
     case 'setPermissionMode':
     case 'setShowHostDirectories':
     case 'setUploadDirectory':
-      send({ ...standaloneSettings(ctx.store.getAdapter()) });
+      send({ ...standaloneSettings(ctx.store.getAdapter(), ctx.rooms !== undefined) });
       return;
     case 'saveCardOrder':
       // The bar showed the reorder already: put it back.

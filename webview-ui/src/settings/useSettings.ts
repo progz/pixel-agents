@@ -73,3 +73,9 @@ export function changeShowHostDirectories(enabled: boolean): void {
   setOwnSettings({ showHostDirectories: enabled });
   transport.send({ type: 'setShowHostDirectories', enabled });
 }
+
+/** A room per conversation (standalone): the server builds or removes them. */
+export function changeConversationRooms(enabled: boolean): void {
+  setOwnSettings({ conversationRooms: enabled });
+  transport.send({ type: 'setConversationRooms', enabled });
+}
