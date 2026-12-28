@@ -1,7 +1,11 @@
 import { findPath, getWalkableTiles, isWalkable } from '../../../../core/src/layout/tileMap.js';
 import { spotBeside } from '../../../../core/src/layout/visitSpot.js';
 import { pairWorkstations } from '../../../../core/src/layout/workstations.js';
-import type { AgentWorktree, LayoutBuildout } from '../../../../core/src/messages.js';
+import type {
+  AgentWorktree,
+  ConversationRooms,
+  LayoutBuildout,
+} from '../../../../core/src/messages.js';
 import type { Look } from '../../../../core/src/paletteUtils.js';
 import { chooseLook } from '../../../../core/src/paletteUtils.js';
 import {
@@ -40,7 +44,7 @@ import type {
   Seat,
   TileType as TileTypeVal,
 } from '../types.js';
-import { CharacterState, Direction, PetState, TILE_SIZE } from '../types.js';
+import { CharacterState, Direction, PetState, TILE_SIZE, TileType } from '../types.js';
 import { tickBlink } from './blink.js';
 import { BuildoutPlayer } from './buildoutPlayer.js';
 import {
@@ -54,6 +58,7 @@ import { GreeterHandoff } from './greeterHandoff.js';
 import { advanceMatrixEffect, startMatrixEffect } from './matrixEffectState.js';
 import { createPet, updatePet } from './petEntity.js';
 import { PiecesController } from './piecesController.js';
+import { RoomsController } from './roomsController.js';
 import { anchorTile, chooseSeatNear } from './seatPlacement.js';
 import {
   chooseSubagentLook,
@@ -214,6 +219,24 @@ export class OfficeState {
     shellsChanged: () => this.rebuildFurnitureInstances(),
   });
 
+  /** Who sits where while each conversation has a room of its own (roomsController.ts). */
+  readonly rooms = new RoomsController({
+    characters: this.characters,
+    layout: () => this.layout,
+    seats: () => this.seats,
+    seatZone: (uid) => this.seatZone(uid),
+    pcOf: (uid) => {
+      const piece = this.seatWorkstations.get(uid);
+      return {
+        hasPc: piece !== undefined,
+        panelInUse: piece !== undefined && this.pieces.hasShell(piece),
+      };
+    },
+    isShown: (uid) => this.buildout.layout()?.furniture.some((f) => f.uid === uid) ?? true,
+    canWalk: (from, seat) => this.pathToSeat(from, seat).length > 0,
+    release: (ch) => this.releaseSeat(ch),
+  });
+
   /** Visits, Message shows and Buildout work: each character's errand stack. */
   readonly visits = new VisitsController({
     characters: this.characters,
@@ -328,6 +351,7 @@ export class OfficeState {
             ch.tileRow < layout.rows;
           const walks =
             ch.isSubagent && isWalkable(ch.tileCol, ch.tileRow, this.tileMap, this.blockedTiles);
+          if (this.rooms.active && inGrid && this.keepsWalking(ch)) continue;
           if ((ch.errands?.length || walks) && inGrid) {
             // Away on a visit, or a sub-agent on its way to its chair: keep it
             // there; it re-paths on the new layout.
@@ -353,9 +377,14 @@ export class OfficeState {
       ch.seatId = null; // will be reassigned below
     }
 
+    if (this.rooms.mayRemoveFloor) this.stepOffLostFloor();
+    this.rooms.layoutApplied();
+    // With a room per conversation, whoever has no seat walks to one (seatWaitingMembers).
+    if (this.rooms.active) this.seatFreed = true;
+
     // Second pass: assign remaining characters to free seats
     for (const ch of this.characters.values()) {
-      if (ch.seatId || !takesSeat(ch)) continue;
+      if (ch.seatId || !takesSeat(ch) || this.rooms.active) continue;
       const seatId =
         this.findFreeSeat(ch.directoryName) ??
         (ch.leadAgentId === undefined ? this.findSubagentSeat(ch.directoryName) : null);
@@ -387,6 +416,7 @@ export class OfficeState {
 
     // Sub-agents left without a seat come after every agent
     for (const ch of this.characters.values()) {
+      if (this.rooms.active) break;
       if (ch.isSubagent && !ch.seatId && ch.matrixEffect !== 'despawn') this.seatSubagent(ch);
     }
 
@@ -460,6 +490,44 @@ export class OfficeState {
     ch.y = spot.row * TILE_SIZE + TILE_SIZE / 2;
     ch.moveProgress = 0;
     this.greeterHome = { x: ch.x, y: ch.y };
+  }
+
+  /** What the server says of the conversations' rooms (`layoutLoaded.conversationRooms`). */
+  setRooms(facts: ConversationRooms): void {
+    this.rooms.set(facts);
+    this.seatFreed = true;
+  }
+
+  /** Whether a character on its way can walk on as it was on a new layout, or
+   *  sits where it sat: nothing to do then. */
+  private keepsWalking(ch: Character): boolean {
+    const own = this.ownSeatKey(ch);
+    const open = (t: Tile) =>
+      `${t.col},${t.row}` === own || isWalkable(t.col, t.row, this.tileMap, this.blockedTiles);
+    const here = { col: ch.tileCol, row: ch.tileRow };
+    if (ch.state === CharacterState.TYPE && `${here.col},${here.row}` !== own) return false;
+    return open(here) && ch.path.every(open);
+  }
+
+  /** Put whoever stands where there is no floor any more (a room is gone) on the
+   *  closest tile there is. */
+  private stepOffLostFloor(): void {
+    for (const ch of this.characters.values()) {
+      const tile = this.tileMap[ch.tileRow]?.[ch.tileCol];
+      if (tile !== undefined && tile !== TileType.VOID && tile !== TileType.WALL) continue;
+      const spot = this.closestFreeWalkableTile(ch.tileCol, ch.tileRow);
+      if (spot) this.placeAt(ch, spot);
+    }
+  }
+
+  /** Put a character on a tile, at once. */
+  private placeAt(ch: Character, tile: Tile): void {
+    ch.tileCol = tile.col;
+    ch.tileRow = tile.row;
+    ch.x = tile.col * TILE_SIZE + TILE_SIZE / 2;
+    ch.y = tile.row * TILE_SIZE + TILE_SIZE / 2;
+    ch.path = [];
+    ch.moveProgress = 0;
   }
 
   /** Move a character to a random walkable tile */
@@ -685,10 +753,37 @@ export class OfficeState {
   private seatWaitingSubagents(): void {
     if (!this.seatFreed || this.resyncSeatsHold > 0) return;
     this.seatFreed = false;
+    if (this.rooms.active) {
+      this.seatWaitingMembers();
+      return;
+    }
     const waiting = [...this.characters.values()]
       .filter((ch) => ch.isSubagent && !ch.seatId && ch.matrixEffect !== 'despawn')
       .sort((a, b) => b.id - a.id);
     for (const ch of waiting) this.takeSeatNearParent(ch);
+  }
+
+  /** The same with a room per conversation: everyone without a seat, each in its
+   *  own conversation's room or in the meeting room. */
+  private seatWaitingMembers(): void {
+    for (const ch of this.rooms.waiting()) {
+      if (ch.isSubagent) {
+        this.takeSeatNearParent(ch);
+        continue;
+      }
+      const seatId = this.rooms.seatFor(ch, { col: ch.tileCol, row: ch.tileRow });
+      if (!seatId) continue;
+      if (ch.spawnHeld || ch.errands?.length) {
+        const seat = this.seats.get(seatId)!;
+        seat.assigned = true;
+        ch.seatId = seatId;
+        // Not here yet: it will appear in its chair.
+        if (ch.spawnHeld) {
+          this.placeAt(ch, { col: seat.seatCol, row: seat.seatRow });
+          ch.dir = seat.facingDir;
+        }
+      } else this.reassignSeat(ch.id, seatId);
+    }
   }
 
   /**
@@ -715,7 +810,7 @@ export class OfficeState {
   private takeSeatNearParent(ch: Character): boolean {
     const parent = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
     const from = { col: ch.tileCol, row: ch.tileRow };
-    const seatId = this.seatNear(parent, from);
+    const seatId = this.rooms.active ? this.rooms.seatFor(ch, from) : this.seatNear(parent, from);
     if (!seatId) return false;
     const seat = this.seats.get(seatId)!;
     seat.assigned = true;
@@ -737,6 +832,21 @@ export class OfficeState {
       this.seatSubagent(ch);
     }
     return true;
+  }
+
+  /** One frame of a character with no seat that stays by its lead's (a helper). */
+  private updateStanding(ch: Character, dt: number): void {
+    const lead = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
+    const home = this.helperHome(ch);
+    updateHelper(
+      ch,
+      dt,
+      home,
+      this.helperFacing(lead),
+      () => (home ? this.helperSpot(ch, home) : null),
+      this.tileMap,
+      this.blockedTiles,
+    );
   }
 
   /** The way a lead's sub-agents face: its seat's way (how it sits to work),
@@ -788,11 +898,27 @@ export class OfficeState {
   /** The free walkable tile closest to `home` (the lead's seat) for helper
    *  `ch`: not `home` itself, and not one another character stands on or is
    *  walking to. */
-  private helperSpot(ch: Character, home: Tile): Tile | null {
+  private helperSpot(ch: Character, home: Tile & { area?: string }): Tile | null {
     return this.closestTile(
       this.takenTiles({ except: ch.id, destinations: true, plus: home }),
-      ringsAround(home),
+      this.around(home),
     );
+  }
+
+  /** Score by rings around `home`, in its Area (a room) before anywhere else. */
+  private around(home: Tile & { area?: string }): (tile: Tile) => number {
+    const rings = ringsAround(home);
+    if (home.area === undefined) return rings;
+    return (tile) => rings(tile) + (this.areaAt(tile.col, tile.row) === home.area ? 0 : 1e6);
+  }
+
+  /** Where a character without a seat stays: in its conversation's room, or by
+   *  its lead's seat (an idle lead wanders; its helpers don't trail it). */
+  private helperHome(ch: Character): (Tile & { area?: string }) | null {
+    const room = this.rooms.active ? this.rooms.home(ch) : null;
+    if (room) return room;
+    const lead = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
+    return anchorTile(lead, this.seats) ?? null;
   }
 
   addAgent(
@@ -828,20 +954,23 @@ export class OfficeState {
     // A Sub-agent gives its seat up to a main agent: one that names it, or one
     // no seat is free for. Never to a Teammate.
     let displaced: Character | null = null;
-    if (preferredSeatId && this.seats.has(preferredSeatId)) {
+    const rooms = this.rooms.active;
+    const newcomer = { id, leadId: nearAgentId };
+    if (rooms) seatId = this.rooms.seatFor(newcomer, undefined, preferredSeatId);
+    else if (preferredSeatId && this.seats.has(preferredSeatId)) {
       if (nearAgentId === undefined) displaced = this.takeFromSubagent(preferredSeatId);
       const seat = this.seats.get(preferredSeatId)!;
       if (!seat.assigned) {
         seatId = preferredSeatId;
       }
     }
-    if (!seatId && anchorAt) {
+    if (!seatId && anchorAt && !rooms) {
       seatId = this.seatNear(anchor, anchorAt);
     }
-    if (!seatId) {
+    if (!seatId && !rooms) {
       seatId = this.findFreeSeat(directoryName);
     }
-    if (!seatId && nearAgentId === undefined) {
+    if (!seatId && nearAgentId === undefined && !rooms) {
       seatId = this.findSubagentSeat(directoryName);
       if (seatId) displaced = this.takeFromSubagent(seatId);
     }
@@ -853,7 +982,11 @@ export class OfficeState {
       ch = createCharacter(id, palette, seatId, seat, repeat);
     } else {
       // No seats — teammates spawn beside their anchor, others at a random walkable tile
-      let spawn = anchorAt ? this.closestFreeWalkableTile(anchorAt.col, anchorAt.row) : null;
+      const room = rooms ? this.rooms.home(newcomer) : null;
+      let spawn = room
+        ? this.closestTile(this.takenTiles({ plus: room }), this.around(room))
+        : null;
+      if (!spawn && anchorAt) spawn = this.closestFreeWalkableTile(anchorAt.col, anchorAt.row);
       if (!spawn) {
         spawn =
           this.walkableTiles.length > 0
@@ -1120,7 +1253,8 @@ export class OfficeState {
     }
     if (seatId !== undefined && seatId !== ch.seatId) {
       const seat = this.seats.get(seatId);
-      if (seat && !seat.assigned) this.reassignSeat(agentId, seatId);
+      const its = !this.rooms.active || this.rooms.mayHold(ch, seatId);
+      if (seat && !seat.assigned && its) this.reassignSeat(agentId, seatId);
     }
   }
 
@@ -1192,6 +1326,13 @@ export class OfficeState {
     const teammate = this.characters.get(teammateId);
     const lead = this.characters.get(leadId);
     if (!teammate || !lead) return;
+    if (this.rooms.active) {
+      // It joins its Lead's conversation: a desk of its own room is no longer its.
+      if (teammate.seatId && !this.rooms.mayHold(teammate, teammate.seatId)) {
+        this.releaseSeat(teammate);
+      }
+      return;
+    }
     const from = { col: teammate.tileCol, row: teammate.tileRow };
     const target = this.seatNear(lead, from, teammate.seatId);
     if (target && target !== teammate.seatId) this.reassignSeat(teammateId, target);
@@ -1312,11 +1453,14 @@ export class OfficeState {
 
     // Spawn on the free walkable tile closest to the parent's seat (or to the
     // parent, when it has none) — where a helper with no seat stays.
-    const home = anchorTile(parentCh, this.seats) ?? { col: 0, row: 0 };
+    const home: Tile & { area?: string } = (this.rooms.active
+      ? this.rooms.home({ id, leadId: parentAgentId })
+      : null) ??
+      anchorTile(parentCh, this.seats) ?? { col: 0, row: 0 };
     let spawn = home;
     if (this.walkableTiles.length > 0) {
       spawn =
-        this.closestTile(this.takenTiles({ plus: home }), ringsAround(home)) ??
+        this.closestTile(this.takenTiles({ plus: home }), this.around(home)) ??
         this.walkableTiles[0];
     }
 
@@ -1345,10 +1489,24 @@ export class OfficeState {
     // those who wait already go first.
     if (!spot) this.seatWaitingSubagents();
     if (!ch.seatId && (!spot || spot.seatId)) this.seatSubagent(ch);
+    if (!spot && this.rooms.active) this.appearByItsSeat(ch);
 
     this.subagentIdMap.set(key, id);
     this.subagentMeta.set(id, { parentAgentId, parentToolId });
     return id;
+  }
+
+  /** A new Sub-agent seated in another room than the one it stands in (the
+   *  meeting room) appears there, beside its chair. */
+  private appearByItsSeat(ch: Character): void {
+    const seat = ch.seatId ? this.seats.get(ch.seatId) : undefined;
+    const area = ch.seatId ? this.seatZone(ch.seatId) : null;
+    if (!seat || area === null || area === this.areaAt(ch.tileCol, ch.tileRow)) return;
+    const at = { col: seat.seatCol, row: seat.seatRow, area };
+    const spot = this.helperSpot(ch, at);
+    if (!spot) return;
+    this.placeAt(ch, spot);
+    ch.path = this.pathToSeat(spot, seat);
   }
 
   /** Remove a specific sub-agent character and free its seat */
@@ -1716,7 +1874,10 @@ export class OfficeState {
   }
 
   update(dt: number): void {
-    if (this.buildout.advance(dt)) this.rebuildFurnitureInstances();
+    if (this.buildout.advance(dt)) {
+      this.rebuildFurnitureInstances();
+      if (this.rooms.active) this.seatFreed = true; // a new desk may show now
+    }
 
     if (this.resyncSeatsHold > 0) this.resyncSeatsHold -= dt;
     this.seatWaitingSubagents();
@@ -1749,25 +1910,23 @@ export class OfficeState {
       if (ch.isSubagent && this.updateSeatedSubagent(ch, dt)) {
         // In its chair, or on its way there.
       } else if (ch.isSubagent) {
-        const lead = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
-        // Helpers gather around the lead's seat, not the lead: an idle lead
-        // wanders, and its helpers should not trail it around the office.
-        const home = anchorTile(lead, this.seats) ?? null;
-        updateHelper(
-          ch,
-          dt,
-          home,
-          this.helperFacing(lead),
-          () => (home ? this.helperSpot(ch, home) : null),
-          this.tileMap,
-          this.blockedTiles,
-        );
+        this.updateStanding(ch, dt);
       } else if (!this.visits.step(ch, dt)) {
-        // On no errand: the usual FSM. Temporarily unblock own seat so
-        // character can pathfind to it
-        this.withOwnSeatUnblocked(ch, () =>
-          updateCharacter(ch, dt, this.walkableTiles, this.seats, this.tileMap, this.blockedTiles),
-        );
+        if (this.rooms.active && !ch.seatId) this.updateStanding(ch, dt);
+        else {
+          // On no errand: the usual FSM. Temporarily unblock own seat so
+          // character can pathfind to it
+          this.withOwnSeatUnblocked(ch, () =>
+            updateCharacter(
+              ch,
+              dt,
+              this.walkableTiles,
+              this.seats,
+              this.tileMap,
+              this.blockedTiles,
+            ),
+          );
+        }
       }
 
       if (ch.saying) {

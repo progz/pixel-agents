@@ -176,6 +176,16 @@ export function OfficeCanvas({
           ? buildEditorRenderState(editorState, officeState.getLayout())
           : undefined;
 
+        // The map is centred: one that grew right and down (a room was built)
+        // would slide under the camera.
+        const growth = officeState.rooms.takeGrowth();
+        if (growth) {
+          panRef.current = {
+            x: panRef.current.x + (growth.cols * TILE_SIZE * zoom) / 2,
+            y: panRef.current.y + (growth.rows * TILE_SIZE * zoom) / 2,
+          };
+        }
+
         // Camera: smoothly center on the followed agent, or — while the greeter
         // is speaking the Intro — on the point the IntroDialog
         // overlay feeds via greeterCameraTarget. An explicit follow (clicking an
@@ -245,6 +255,7 @@ export function OfficeCanvas({
           showAreas,
           activeAreaLabel,
           buildout: officeState.buildout.render(),
+          roomLabels: officeState.rooms.labels(),
         });
         offsetRef.current = { x: offsetX, y: offsetY };
 
