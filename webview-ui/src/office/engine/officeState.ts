@@ -53,17 +53,18 @@ import { GreeterHandoff } from './greeterHandoff.js';
 import { advanceMatrixEffect, startMatrixEffect } from './matrixEffectState.js';
 import { createPet, updatePet } from './petEntity.js';
 import { PiecesController } from './piecesController.js';
-import { anchorTile, closestFreeSeat } from './seatPlacement.js';
+import { anchorTile, chooseSeatNear } from './seatPlacement.js';
 import {
   chooseSubagentLook,
   forgetSubagentLook,
   rememberedSubagentLook,
   rememberSubagentLook,
 } from './subagentLook.js';
+import { updateSeatedHelper } from './subagentSeating.js';
 import { VisitsController } from './visitsController.js';
 
-/** Whether a character sits in a chair: helpers stand by their lead, and a
- *  departing character is leaving. */
+/** Whether an agent sits in a chair: a departing character is leaving.
+ *  (Sub-agents are seated apart, after the agents: seatSubagent.) */
 function takesSeat(ch: Character): boolean {
   return !ch.isSubagent && ch.matrixEffect !== 'despawn';
 }
@@ -142,13 +143,13 @@ export class OfficeState {
   /** Reverse lookup: sub-agent character ID → parent info */
   subagentMeta: Map<number, { parentAgentId: number; parentToolId: string }> = new Map();
   private nextSubagentId = -1;
-  /** Where each sub-agent stood, and its look, when a resync detached it
+  /** Where each sub-agent stood, its seat and its look, when a resync detached it
    *  ("parentId:toolId" → spot). A sub the resync replay re-creates returns
    *  there, as it was, without a spawn effect; one it doesn't was stale and
    *  stays gone. */
   private resyncSubagentSpots = new Map<
     string,
-    Pick<Character, 'x' | 'y' | 'tileCol' | 'tileRow' | 'dir' | 'palette' | 'repeat'>
+    Pick<Character, 'x' | 'y' | 'tileCol' | 'tileRow' | 'dir' | 'palette' | 'repeat' | 'seatId'>
   >();
 
   /**
@@ -315,8 +316,11 @@ export class OfficeState {
             ch.tileCol < layout.cols &&
             ch.tileRow >= 0 &&
             ch.tileRow < layout.rows;
-          if (ch.errands?.length && inGrid) {
-            // Away on a visit: keep it there; it re-paths on the new layout.
+          const walks =
+            ch.isSubagent && isWalkable(ch.tileCol, ch.tileRow, this.tileMap, this.blockedTiles);
+          if ((ch.errands?.length || walks) && inGrid) {
+            // Away on a visit, or a sub-agent on its way to its chair: keep it
+            // there; it re-paths on the new layout.
             ch.path = [];
             ch.moveProgress = 0;
             continue;
@@ -329,6 +333,10 @@ export class OfficeState {
           ch.x = cx;
           ch.y = cy;
           ch.dir = seat.facingDir;
+          if (ch.isSubagent) {
+            ch.path = [];
+            ch.moveProgress = 0;
+          }
           continue;
         }
       }
@@ -338,8 +346,11 @@ export class OfficeState {
     // Second pass: assign remaining characters to free seats
     for (const ch of this.characters.values()) {
       if (ch.seatId || !takesSeat(ch)) continue;
-      const seatId = this.findFreeSeat(ch.directoryName);
+      const seatId =
+        this.findFreeSeat(ch.directoryName) ??
+        (ch.leadAgentId === undefined ? this.findSubagentSeat(ch.directoryName) : null);
       if (seatId) {
+        this.takeFromSubagent(seatId); // seated again below
         this.seats.get(seatId)!.assigned = true;
         ch.seatId = seatId;
         const seat = this.seats.get(seatId)!;
@@ -362,6 +373,11 @@ export class OfficeState {
       ) {
         this.relocateCharacterToWalkable(ch);
       }
+    }
+
+    // Sub-agents left without a seat come after every agent
+    for (const ch of this.characters.values()) {
+      if (ch.isSubagent && !ch.seatId && ch.matrixEffect !== 'despawn') this.seatSubagent(ch);
     }
 
     // Relocate any pets that ended up outside bounds or on non-walkable tiles
@@ -470,36 +486,83 @@ export class OfficeState {
   }
 
   /**
-   * The free seats a new agent may be given: every unassigned seat, except those
-   * whose workstation has a live PC shell (the user works there) while any other
-   * seat is free. Only the office's own picks go through this; a seat asked for
+   * The free seats a new agent may be given: every unassigned seat (every seat
+   * `isFree` says, when given), except those whose workstation has a live PC
+   * shell (the user works there) while any other seat is free. Only the office's own picks go through this; a seat asked for
    * by name (a resume's, launch_agent's) or assigned by hand ignores it.
    */
-  private seatChoices(): string[] {
+  private seatChoices(
+    isFree: (uid: string, seat: Seat) => boolean = (_, seat) => !seat.assigned,
+  ): string[] {
     const free: string[] = [];
     const shared: string[] = [];
     for (const [uid, seat] of this.seats) {
-      if (seat.assigned) continue;
+      if (!isFree(uid, seat)) continue;
       const piece = this.seatWorkstations.get(uid);
       (piece !== undefined && this.pieces.hasShell(piece) ? shared : free).push(uid);
     }
     return free.length > 0 ? free : shared;
   }
 
-  /** The free seat closest to a tile (teammates beside their lead), by seatChoices. */
-  private closestSeatChoice(col: number, row: number): string | null {
-    const choices = new Set(this.seatChoices());
-    return closestFreeSeat(this.seats, col, row, (uid) => choices.has(uid));
+  /** The seat for a Teammate or a Sub-agent of `lead` (chooseSeatNear), among the
+   *  free ones it can walk to from `from`; `current`, a seat it already holds,
+   *  counts as one and wins a tie. */
+  private seatNear(
+    lead: Character | undefined,
+    from: Tile,
+    current?: string | null,
+  ): string | null {
+    const at = anchorTile(lead, this.seats);
+    if (!at) return null;
+    const uids = [...this.seats].flatMap(([uid, seat]) => (seat.assigned ? [] : [uid]));
+    if (current && this.seats.has(current)) uids.unshift(current);
+    const candidates = uids.map((uid) => {
+      const { seatCol: col, seatRow: row } = this.seats.get(uid)!;
+      const piece = this.seatWorkstations.get(uid);
+      return {
+        uid,
+        col,
+        row,
+        hasPc: piece !== undefined,
+        panelInUse: piece !== undefined && this.pieces.hasShell(piece),
+        area: this.areaAt(col, row),
+      };
+    });
+    return chooseSeatNear(candidates, { ...at, area: this.areaAt(at.col, at.row) }, (uid) => {
+      const seat = this.seats.get(uid)!;
+      const there = seat.seatCol === from.col && seat.seatRow === from.row;
+      return uid === current || there || this.pathToSeat(from, seat).length > 0;
+    });
+  }
+
+  /** The way from a tile to a seat (blocked for everyone but its holder). */
+  private pathToSeat(from: Tile, seat: Seat): Tile[] {
+    const key = `${seat.seatCol},${seat.seatRow}`;
+    const blocked = this.blockedTiles.delete(key);
+    const path = findPath(
+      from.col,
+      from.row,
+      seat.seatCol,
+      seat.seatRow,
+      this.tileMap,
+      this.blockedTiles,
+    );
+    if (blocked) this.blockedTiles.add(key);
+    return path;
   }
 
   /** Find the area label assigned to a seat's tile, or null. Public for e2e
    *  observability (getAgentSeats hook reads a seated agent's area). */
   seatZone(uid: string): string | null {
     const seat = this.seats.get(uid);
-    if (!seat) return null;
+    return seat ? this.areaAt(seat.seatCol, seat.seatRow) : null;
+  }
+
+  /** The area label of a tile, or null. */
+  private areaAt(col: number, row: number): string | null {
     const tiles = this.layout.areaTiles;
     if (!tiles || tiles.length === 0) return null;
-    const idx = seat.seatRow * this.layout.cols + seat.seatCol;
+    const idx = row * this.layout.cols + col;
     if (idx < 0 || idx >= tiles.length) return null;
     return tiles[idx] ?? null;
   }
@@ -541,8 +604,10 @@ export class OfficeState {
    * preserves pre-Areas single-stage behavior (skips Stage 1; Stage 2 picks
    * unzoned seats from a layout without `areaTiles`, which is every seat).
    */
-  private findFreeSeat(directoryName?: string): string | null {
-    const freeSeats = this.seatChoices();
+  private findFreeSeat(
+    directoryName?: string,
+    freeSeats: string[] = this.seatChoices(),
+  ): string | null {
     if (freeSeats.length === 0) return null;
 
     const areaLabels = directoryName ? this.areaMappings[directoryName] : undefined;
@@ -565,6 +630,76 @@ export class OfficeState {
 
     // Stage 3 — any free seat.
     return this.pickFromSeats(freeSeats);
+  }
+
+  /** The seat a main agent takes from a Sub-agent once no seat is free: picked
+   *  among theirs as a free one would be. A Teammate holds on to its own. */
+  private findSubagentSeat(directoryName?: string): string | null {
+    const theirs = new Set<string>();
+    for (const ch of this.characters.values()) {
+      if (ch.isSubagent && ch.seatId) theirs.add(ch.seatId);
+    }
+    return this.findFreeSeat(
+      directoryName,
+      this.seatChoices((uid) => theirs.has(uid)),
+    );
+  }
+
+  /** Free `seatId` if a Sub-agent holds it. Returns that Sub-agent, for the caller
+   *  to seat again (seatSubagent) once the seat has its new holder. */
+  private takeFromSubagent(seatId: string): Character | null {
+    for (const ch of this.characters.values()) {
+      if (!ch.isSubagent || ch.seatId !== seatId) continue;
+      this.releaseSeat(ch);
+      return ch;
+    }
+    return null;
+  }
+
+  /** Give up a character's seat, if it has one. */
+  private releaseSeat(ch: Character): void {
+    const seat = ch.seatId ? this.seats.get(ch.seatId) : undefined;
+    if (seat) seat.assigned = false;
+    ch.seatId = null;
+  }
+
+  /**
+   * Seat a Sub-agent that has no seat: it walks from where it stands to the one
+   * chosen near its parent (seatNear). With none left it stands by its parent
+   * (updateHelper), first stepping off the furniture it may be on: a chair it
+   * lost, or a piece the layout just gained.
+   */
+  private seatSubagent(ch: Character): void {
+    const parent = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
+    const from = { col: ch.tileCol, row: ch.tileRow };
+    ch.path = [];
+    ch.moveProgress = 0;
+    const seatId = this.seatNear(parent, from);
+    if (seatId) {
+      const seat = this.seats.get(seatId)!;
+      seat.assigned = true;
+      ch.seatId = seatId;
+      ch.path = this.pathToSeat(from, seat);
+    } else if (!isWalkable(from.col, from.row, this.tileMap, this.blockedTiles)) {
+      const spot = this.helperSpot(ch, anchorTile(parent, this.seats) ?? from);
+      if (spot) {
+        ch.path = findPath(from.col, from.row, spot.col, spot.row, this.tileMap, this.blockedTiles);
+      }
+    }
+    if (ch.path.length > 0) ch.state = CharacterState.WALK;
+  }
+
+  /** One frame of a Sub-agent in, or on its way to, its seat. False when it has none. */
+  private updateSeatedSubagent(ch: Character, dt: number): boolean {
+    const seat = ch.seatId ? this.seats.get(ch.seatId) : undefined;
+    if (!seat) return false;
+    const from = () => ({ col: ch.tileCol, row: ch.tileRow });
+    if (!updateSeatedHelper(ch, dt, seat, () => this.pathToSeat(from(), seat))) {
+      // Walled off since it was given.
+      this.releaseSeat(ch);
+      this.seatSubagent(ch);
+    }
+    return true;
   }
 
   /** The way a lead's sub-agents face: its seat's way (how it sits to work),
@@ -653,17 +788,25 @@ export class OfficeState {
     const anchor = nearAgentId !== undefined ? this.characters.get(nearAgentId) : undefined;
     const anchorAt = anchorTile(anchor, this.seats);
     let seatId: string | null = null;
+    // A Sub-agent gives its seat up to a main agent: one that names it, or one
+    // no seat is free for. Never to a Teammate.
+    let displaced: Character | null = null;
     if (preferredSeatId && this.seats.has(preferredSeatId)) {
+      if (nearAgentId === undefined) displaced = this.takeFromSubagent(preferredSeatId);
       const seat = this.seats.get(preferredSeatId)!;
       if (!seat.assigned) {
         seatId = preferredSeatId;
       }
     }
     if (!seatId && anchorAt) {
-      seatId = this.closestSeatChoice(anchorAt.col, anchorAt.row);
+      seatId = this.seatNear(anchor, anchorAt);
     }
     if (!seatId) {
       seatId = this.findFreeSeat(directoryName);
+    }
+    if (!seatId && nearAgentId === undefined) {
+      seatId = this.findSubagentSeat(directoryName);
+      if (seatId) displaced = this.takeFromSubagent(seatId);
     }
 
     let ch: Character;
@@ -694,6 +837,7 @@ export class OfficeState {
       startMatrixEffect(ch, 'spawn');
     }
     this.characters.set(id, ch);
+    if (displaced) this.seatSubagent(displaced);
   }
 
   // ── Greeter ───────────────────────────────────────────────────
@@ -1007,9 +1151,9 @@ export class OfficeState {
   }
 
   /**
-   * Move a just-linked teammate to the free seat closest to its lead, so teams
-   * cluster. Only moves when that seat is strictly closer than the teammate's
-   * current one — a teammate created as a plain external agent (seated by an
+   * Move a just-linked teammate to its seat by its lead (seatNear), so teams
+   * cluster. Only moves when that seat is strictly better than the teammate's
+   * current one (never from a PC to a closer chair without one) — a teammate created as a plain external agent (seated by an
    * arbitrary findFreeSeat) and tagged as a teammate only after tag discovery
    * would otherwise keep its arbitrary seat, unlike an inline teammate seated
    * next to the lead at creation.
@@ -1018,20 +1162,9 @@ export class OfficeState {
     const teammate = this.characters.get(teammateId);
     const lead = this.characters.get(leadId);
     if (!teammate || !lead) return;
-    const anchorAt = anchorTile(lead, this.seats);
-    if (!anchorAt) return;
-    const target = this.closestSeatChoice(anchorAt.col, anchorAt.row);
-    if (!target || target === teammate.seatId) return;
-    const targetSeat = this.seats.get(target)!;
-    const targetDist =
-      Math.abs(targetSeat.seatCol - anchorAt.col) + Math.abs(targetSeat.seatRow - anchorAt.row);
-    const currentSeat = teammate.seatId ? this.seats.get(teammate.seatId) : undefined;
-    const currentDist = currentSeat
-      ? Math.abs(currentSeat.seatCol - anchorAt.col) + Math.abs(currentSeat.seatRow - anchorAt.row)
-      : Infinity;
-    if (targetDist < currentDist) {
-      this.reassignSeat(teammateId, target);
-    }
+    const from = { col: teammate.tileCol, row: teammate.tileRow };
+    const target = this.seatNear(lead, from, teammate.seatId);
+    if (target && target !== teammate.seatId) this.reassignSeat(teammateId, target);
   }
 
   /** Send an agent back to their currently assigned seat */
@@ -1135,7 +1268,8 @@ export class OfficeState {
     return look;
   }
 
-  /** Create a sub-agent character, with a look of its own. Returns the sub-agent ID. */
+  /** Create a sub-agent character, with a look of its own, on its way to a seat
+   *  near its parent's (or standing by it when none is left). Returns the sub-agent ID. */
   addSubagent(parentAgentId: number, parentToolId: string): number {
     const key = `${parentAgentId}:${parentToolId}`;
     if (this.subagentIdMap.has(key)) return this.subagentIdMap.get(key)!;
@@ -1146,7 +1280,7 @@ export class OfficeState {
     const { palette, repeat } = spot ?? this.subagentLook(parentCh, parentToolId);
 
     // Spawn on the free walkable tile closest to the parent's seat (or to the
-    // parent, when it has none) — where the helper will stay.
+    // parent, when it has none) — where a helper with no seat stays.
     const home = anchorTile(parentCh, this.seats) ?? { col: 0, row: 0 };
     let spawn = home;
     if (this.walkableTiles.length > 0) {
@@ -1169,11 +1303,15 @@ export class OfficeState {
     if (spot) {
       // Re-created by a resync replay: it never left, so no spawn effect.
       this.resyncSubagentSpots.delete(key);
-      Object.assign(ch, spot);
+      const seat = spot.seatId ? this.seats.get(spot.seatId) : undefined;
+      Object.assign(ch, spot, { seatId: seat && !seat.assigned ? spot.seatId : null });
+      if (ch.seatId) seat!.assigned = true;
     } else {
       startMatrixEffect(ch, 'spawn');
     }
     this.characters.set(id, ch);
+    // One that stood without a seat before a resync stays as it was.
+    if (!ch.seatId && (!spot || spot.seatId)) this.seatSubagent(ch);
 
     this.subagentIdMap.set(key, id);
     this.subagentMeta.set(id, { parentAgentId, parentToolId });
@@ -1195,10 +1333,7 @@ export class OfficeState {
         this.subagentMeta.delete(id);
         return;
       }
-      if (ch.seatId) {
-        const seat = this.seats.get(ch.seatId);
-        if (seat) seat.assigned = false;
-      }
+      this.releaseSeat(ch); // at once, as removeAgent does
       // Start despawn animation — keep character in map for rendering
       startMatrixEffect(ch, 'despawn');
       ch.bubbleType = null;
@@ -1220,13 +1355,10 @@ export class OfficeState {
     for (const [key, id] of this.subagentIdMap) {
       const ch = this.characters.get(id);
       if (ch && ch.matrixEffect !== 'despawn') {
-        const { x, y, tileCol, tileRow, dir, palette, repeat } = ch;
-        this.resyncSubagentSpots.set(key, { x, y, tileCol, tileRow, dir, palette, repeat });
+        const { x, y, tileCol, tileRow, dir, palette, repeat, seatId } = ch;
+        this.resyncSubagentSpots.set(key, { x, y, tileCol, tileRow, dir, palette, repeat, seatId });
       }
-      if (ch?.seatId) {
-        const seat = this.seats.get(ch.seatId);
-        if (seat) seat.assigned = false;
-      }
+      if (ch) this.releaseSeat(ch);
       this.characters.delete(id);
       this.forgetSelection(id);
     }
@@ -1249,10 +1381,7 @@ export class OfficeState {
             toRemove.push(key);
             continue;
           }
-          if (ch.seatId) {
-            const seat = this.seats.get(ch.seatId);
-            if (seat) seat.assigned = false;
-          }
+          this.releaseSeat(ch);
           // Start despawn animation
           startMatrixEffect(ch, 'despawn');
           ch.bubbleType = null;
@@ -1283,8 +1412,11 @@ export class OfficeState {
         // Sentinel -1: signals turn just ended, skip next seat rest timer.
         // Prevents the WALK handler from setting a 2-4 min rest on arrival.
         ch.seatTimer = -1;
-        ch.path = [];
-        ch.moveProgress = 0;
+        // A sub-agent walking to its chair walks on.
+        if (!ch.isSubagent || !ch.seatId) {
+          ch.path = [];
+          ch.moveProgress = 0;
+        }
       }
       this.rebuildFurnitureInstances();
     }
@@ -1576,7 +1708,9 @@ export class OfficeState {
         continue; // skip normal FSM while the effect is (or just was) active
       }
 
-      if (ch.isSubagent) {
+      if (ch.isSubagent && this.updateSeatedSubagent(ch, dt)) {
+        // In its chair, or on its way there.
+      } else if (ch.isSubagent) {
         const lead = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
         // Helpers gather around the lead's seat, not the lead: an idle lead
         // wanders, and its helpers should not trail it around the office.

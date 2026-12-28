@@ -34,6 +34,7 @@ import type {
   Seat,
 } from '../types.js';
 import { CharacterState, TILE_SIZE } from '../types.js';
+import { isWorking } from './characters.js';
 
 /** Where a pointer on furniture is used: a read-only office offers no click. */
 export interface PieceContext {
@@ -58,6 +59,11 @@ export interface PiecesDeps {
   occupiedAt(worldX: number, worldY: number): boolean;
   /** The live PC shells changed: what the pieces show must be redrawn. */
   shellsChanged(): void;
+}
+
+/** The agent whose terminal shows a character's work: a Sub-agent's is its parent's. */
+function terminalAgentOf(ch: Character): number {
+  return ch.isSubagent ? (ch.parentAgentId ?? ch.id) : ch.id;
 }
 
 /** A piece as the office shows it now: its view and where its Furniture label
@@ -351,8 +357,8 @@ export class PiecesController {
       const owner = ch ?? seated.get(uid);
       const shell = this.shellsByPiece.get(uid);
       return {
-        agentAtWork: ch ? { id: ch.id, name: this.agentName(ch) } : null,
-        agentSeated: owner ? { id: owner.id, name: this.agentName(owner) } : null,
+        agentAtWork: ch ? { id: terminalAgentOf(ch), name: this.agentName(ch) } : null,
+        agentSeated: owner ? { id: terminalAgentOf(owner), name: this.agentName(owner) } : null,
         panelInUse: shell
           ? { name: pcShellName(shell) }
           : this.busyPieces.has(uid)
@@ -381,7 +387,7 @@ export class PiecesController {
       const piece = workstations.get(ch.seatId);
       if (!piece) continue;
       if (ch.matrixEffect !== 'despawn' && !seated.has(piece)) seated.set(piece, ch);
-      if (!ch.isActive || ch.state !== CharacterState.TYPE || ch.matrixEffect) continue;
+      if (!isWorking(ch) || ch.state !== CharacterState.TYPE || ch.matrixEffect) continue;
       const seat = seats.get(ch.seatId);
       if (!seat || ch.tileCol !== seat.seatCol || ch.tileRow !== seat.seatRow) continue;
       atWork.set(piece, ch);

@@ -336,6 +336,8 @@ webview-ui/                          React 19 + Canvas UI (depends only on core/
         buildoutPlayer.ts            BuildoutPlayer (os.buildout): the Buildout playing — plan, clock, frame, tile maps (start/stop/advance, layout(), tileMap(), render())
         blink.ts                     Each character's blink clock (startBlink/tickBlink, skewed random gaps, some doubles, fewer while working)
         officeState.ts               Game world (layout, characters, seats, selection, subagents, consent greeter)
+        seatPlacement.ts             Where a follower sits (pure): anchorTile (its lead's seat, else its tile), chooseSeatNear (the ONE order for Teammates and Sub-agents: PC, Area, distance)
+        subagentSeating.ts           updateSeatedHelper: a Sub-agent with a seat, for one frame (walk to it, sit, work, rest); one without is characters.ts updateHelper
         subagentLook.ts              A Sub-agent's look: chooseSubagentLook (pure: from its spawn's tool id, never its parent's character, the least worn) + the looks this tab gave, kept over a reload (sessionStorage)
         gameLoop.ts                  rAF loop with delta-time cap (0.1 s)
         renderer.ts                  Canvas: tiles, z-sorted entities, overlays; renderFrame(ctx, FrameInput)

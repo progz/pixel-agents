@@ -85,17 +85,18 @@ test('a new agent can take the seat a departing agent left', () => {
   assert.equal(os.characters.get(3)!.seatId, 'a');
 });
 
-test('a layout rebuild never seats a helper', () => {
-  // Helpers have no chair: they stand by their lead (helperFollow.test.ts).
-  // The rebuild's second pass gave every unseated character a free seat,
-  // helpers included, so they took the chairs new agents needed.
+test('a layout rebuild never seats a helper before an agent', () => {
+  // The rebuild's second pass gives every unseated agent a free seat; a helper
+  // that lost its own comes after them (subagentSeating.test.ts).
   const layout = layoutWithChairs();
   const os = new OfficeState(layout);
   os.addAgent(1, undefined, undefined, 'a', true);
   const helper = os.addSubagent(1, 'tool-1');
+  assert.equal(os.characters.get(helper)!.seatId, 'b');
 
-  os.rebuildFromLayout(layout);
+  // The agent's chair goes: the one left is the agent's.
+  os.rebuildFromLayout({ ...layout, furniture: layout.furniture.filter((f) => f.uid === 'b') });
 
+  assert.equal(os.characters.get(1)!.seatId, 'b');
   assert.equal(os.characters.get(helper)!.seatId, null);
-  assert.equal(os.seats.get('b')!.assigned, false);
 });
