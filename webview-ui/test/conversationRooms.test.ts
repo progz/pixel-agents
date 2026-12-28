@@ -56,6 +56,87 @@ test('four sub-agents sit in their room as it is', () => {
   o.checkSeats();
 });
 
+test('the main agent has the desk set apart, the others fill one table after another', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  // Launched before the main agent's desk even shows.
+  const early = o.spawn(1, 4, 'early');
+  o.sync();
+  o.run(SETTLE);
+  assert.equal(o.post(1), 0);
+  assert.deepEqual(early.map((id) => o.post(id)).sort(), [1, 2, 3, 4]);
+
+  const late = o.spawn(1, 10, 'late');
+  o.sync();
+  o.run(SETTLE);
+  assert.equal(o.post(1), 0);
+  assert.deepEqual(
+    late.map((id) => o.post(id)),
+    [5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+  );
+  assert.ok([1, ...early, ...late].every((id) => o.isSeated(o.ch(id))));
+  o.checkSeats();
+
+  // A seat freed at the first table is given before any other.
+  o.os.removeSubagent(1, 'late2');
+  o.os.removeSubagent(1, 'early1');
+  const [next] = o.spawn(1, 1, 'next');
+  assert.equal(o.post(next), o.post(early[0])! === 1 ? 2 : 1);
+});
+
+test('the main agent’s desk is kept while it is away, and for it alone', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  o.run(SETTLE);
+  o.os.addAgent(5, 0, 0, undefined, true, undefined, 1);
+  o.os.setTeamInfo(5, 'team', 'reviewer', false, 1);
+  o.run(SETTLE);
+  const table = o.ch(1).seatId!.replace('-0', '-4');
+  const desk = o.ch(1).seatId!;
+
+  // By hand the main agent may work at a table; its desk stays empty.
+  o.os.reassignSeat(1, table);
+  assert.equal(o.ch(1).seatId, table);
+  o.os.reassignSeat(5, desk);
+  assert.equal(o.post(5), 1);
+  o.open(2);
+  o.run(SETTLE);
+  o.os.reassignSeat(2, desk);
+  assert.equal(o.zone(o.ch(2)), o.area(2));
+
+  // Five members, five posts: the server adds none, so the last goes to the meeting room.
+  const subs = o.spawn(1, 3);
+  o.sync();
+  o.run(SETTLE);
+  assert.equal(o.posts(1), 5);
+  assert.deepEqual(
+    subs.map((id) => o.zone(o.ch(id))),
+    [o.area(1), o.area(1), MEETING],
+  );
+  assert.equal(o.os.seats.get(desk)!.assigned, false);
+  o.os.reassignSeat(1, desk);
+  assert.equal(o.post(1), 0);
+});
+
+test('reloaded with fourteen sub-agents, the main agent has its desk again', () => {
+  const o = new RoomsOffice();
+  o.open(1);
+  o.run(SETTLE);
+  const subs = o.spawn(1, 14);
+  o.sync();
+  o.run(SETTLE);
+  assert.ok(subs.every((id) => o.zone(o.ch(id)) === o.area(1)));
+
+  // A page opened now, on the rooms as they are.
+  const page = o.reload();
+  page.os.addAgent(1, 0, 0, undefined, true);
+  page.spawn(1, 14);
+  page.run(SETTLE);
+  assert.equal(page.post(1), 0);
+  assert.ok(page.members(1).every((ch) => page.zone(ch) === page.area(1) && page.isSeated(ch)));
+  page.checkSeats();
+});
+
 test('eight at once: one change of the layout, nine posts, all seated', () => {
   const o = new RoomsOffice();
   o.open(1);

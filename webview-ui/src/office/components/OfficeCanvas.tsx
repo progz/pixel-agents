@@ -775,6 +775,7 @@ export function OfficeCanvas({
           officeState.sendToSeat(id);
         } else if (!seat.assigned) {
           officeState.reassignSeat(id, seatId);
+          if (ch.seatId !== seatId) return false; // kept for a room's main agent
           transport.send({ type: 'saveAgentSeats', seats: officeState.getPersistableSeats() });
         } else {
           return false;

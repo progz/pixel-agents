@@ -148,6 +148,12 @@ export function roomTiles(spec: RoomSpec, wall: WallLook): RoomTile[] {
   return out;
 }
 
+/** The number of a generated seat's post (0 = the main agent's), or null. */
+export function postOf(seatUid: string): number | null {
+  const post = seatUid.startsWith(ROOM_UID_PREFIX) ? /-chair-(\d+)$/.exec(seatUid) : null;
+  return post && Number(post[1]);
+}
+
 export function roomFurniture(spec: RoomSpec): PlacedFurniture[] {
   const prefix = uidPrefix(spec.id);
   return drawingOf(spec).pieces.map(({ name, type, col, row, color }) => ({

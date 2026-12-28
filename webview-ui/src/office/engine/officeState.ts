@@ -1328,6 +1328,7 @@ export class OfficeState {
     // Someone else's seat (or none): it keeps its own
     const seat = this.seats.get(seatId);
     if (!seat || (seat.assigned && seatId !== ch.seatId)) return;
+    if (!this.rooms.mayBePut(ch, seatId)) return;
     // Unassign old seat, assign the new one
     if (seatId !== ch.seatId) this.releaseSeat(ch);
     seat.assigned = true;
