@@ -28,6 +28,9 @@ export const SEAT_REST_MAX_SEC = 240.0;
 export const HELPER_FOLLOW_RADIUS_TILES = 2;
 /** A helper between two tool calls keeps sitting; it stands only after waiting this long. */
 export const HELPER_STAND_UP_DELAY_SEC = 3;
+/** After a resync detached the sub-agents, how long the seats they held wait for the replay
+ *  to bring them back before a standing sub-agent may take one. */
+export const RESYNC_SEATS_HOLD_SEC = 2;
 /** sessionStorage key: the looks this tab gave its sub-agents, by spawn tool id. */
 export const SUBAGENT_LOOKS_KEY = 'pixel-agents.subagentLooks';
 /** Looks kept there, newest last (one whose end was missed is dropped by the count). */

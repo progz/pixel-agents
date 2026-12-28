@@ -16,6 +16,7 @@ import {
   MAX_PET_ID_LENGTH,
   PET_HIT_HALF_WIDTH,
   PET_HIT_HEIGHT,
+  RESYNC_SEATS_HOLD_SEC,
   WAITING_BUBBLE_DURATION_SEC,
 } from '../../constants.js';
 import { contextUsedShare } from '../contextGauge.js';
@@ -149,8 +150,17 @@ export class OfficeState {
    *  stays gone. */
   private resyncSubagentSpots = new Map<
     string,
-    Pick<Character, 'x' | 'y' | 'tileCol' | 'tileRow' | 'dir' | 'palette' | 'repeat' | 'seatId'>
+    Pick<
+      Character,
+      'id' | 'x' | 'y' | 'tileCol' | 'tileRow' | 'dir' | 'palette' | 'repeat' | 'seatId'
+    >
   >();
+  /** A seat was freed since the standing sub-agents last looked for one
+   *  (seatWaitingSubagents). */
+  private seatFreed = false;
+  /** Seconds left before they may look again after a resync: the replay brings
+   *  back the ones that held the seats it freed. */
+  private resyncSeatsHold = 0;
 
   /**
    * directoryName → list of Area labels that Directory belongs to.
@@ -656,11 +666,29 @@ export class OfficeState {
     return null;
   }
 
-  /** Give up a character's seat, if it has one. */
+  /** Give up a character's seat, if it has one: the ONE way a seat is freed, so
+   *  that a standing sub-agent hears of it. */
   private releaseSeat(ch: Character): void {
     const seat = ch.seatId ? this.seats.get(ch.seatId) : undefined;
-    if (seat) seat.assigned = false;
+    if (seat) {
+      seat.assigned = false;
+      this.seatFreed = true;
+    }
     ch.seatId = null;
+  }
+
+  /**
+   * Once a seat was freed, seat the Sub-agents standing by their parent, the
+   * oldest first (their ids count down). One that finds no seat it can walk to
+   * stands on until the next one is freed or the layout changes.
+   */
+  private seatWaitingSubagents(): void {
+    if (!this.seatFreed || this.resyncSeatsHold > 0) return;
+    this.seatFreed = false;
+    const waiting = [...this.characters.values()]
+      .filter((ch) => ch.isSubagent && !ch.seatId && ch.matrixEffect !== 'despawn')
+      .sort((a, b) => b.id - a.id);
+    for (const ch of waiting) this.takeSeatNearParent(ch);
   }
 
   /**
@@ -670,23 +698,32 @@ export class OfficeState {
    * lost, or a piece the layout just gained.
    */
   private seatSubagent(ch: Character): void {
-    const parent = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
+    if (this.takeSeatNearParent(ch)) return;
     const from = { col: ch.tileCol, row: ch.tileRow };
     ch.path = [];
     ch.moveProgress = 0;
-    const seatId = this.seatNear(parent, from);
-    if (seatId) {
-      const seat = this.seats.get(seatId)!;
-      seat.assigned = true;
-      ch.seatId = seatId;
-      ch.path = this.pathToSeat(from, seat);
-    } else if (!isWalkable(from.col, from.row, this.tileMap, this.blockedTiles)) {
-      const spot = this.helperSpot(ch, anchorTile(parent, this.seats) ?? from);
-      if (spot) {
-        ch.path = findPath(from.col, from.row, spot.col, spot.row, this.tileMap, this.blockedTiles);
-      }
-    }
+    if (isWalkable(from.col, from.row, this.tileMap, this.blockedTiles)) return;
+    const parent = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
+    const spot = this.helperSpot(ch, anchorTile(parent, this.seats) ?? from);
+    if (!spot) return;
+    ch.path = findPath(from.col, from.row, spot.col, spot.row, this.tileMap, this.blockedTiles);
     if (ch.path.length > 0) ch.state = CharacterState.WALK;
+  }
+
+  /** Give a Sub-agent the seat chosen near its parent and send it there. False,
+   *  changing nothing, when there is none. */
+  private takeSeatNearParent(ch: Character): boolean {
+    const parent = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
+    const from = { col: ch.tileCol, row: ch.tileRow };
+    const seatId = this.seatNear(parent, from);
+    if (!seatId) return false;
+    const seat = this.seats.get(seatId)!;
+    seat.assigned = true;
+    ch.seatId = seatId;
+    ch.path = this.pathToSeat(from, seat);
+    ch.moveProgress = 0;
+    if (ch.path.length > 0) ch.state = CharacterState.WALK;
+    return true;
   }
 
   /** One frame of a Sub-agent in, or on its way to, its seat. False when it has none. */
@@ -1038,11 +1075,7 @@ export class OfficeState {
     if (ch.matrixEffect === 'despawn') return; // already despawning
     // Give the seat up at once: a departing character holds none, so nothing
     // (a layout rebuild included) can mark it taken again during the effect.
-    if (ch.seatId) {
-      const seat = this.seats.get(ch.seatId);
-      if (seat) seat.assigned = false;
-      ch.seatId = null;
-    }
+    this.releaseSeat(ch);
     this.forgetSelection(id);
     // Never shown (its launcher was still on its way): it just goes.
     if (ch.spawnHeld) {
@@ -1118,14 +1151,11 @@ export class OfficeState {
   reassignSeat(agentId: number, seatId: string): void {
     const ch = this.characters.get(agentId);
     if (!ch) return;
-    // Unassign old seat
-    if (ch.seatId) {
-      const old = this.seats.get(ch.seatId);
-      if (old) old.assigned = false;
-    }
-    // Assign new seat
+    // Someone else's seat (or none): it keeps its own
     const seat = this.seats.get(seatId);
-    if (!seat || seat.assigned) return;
+    if (!seat || (seat.assigned && seatId !== ch.seatId)) return;
+    // Unassign old seat, assign the new one
+    if (seatId !== ch.seatId) this.releaseSeat(ch);
     seat.assigned = true;
     ch.seatId = seatId;
     // Pathfind to new seat (unblock own seat tile for this query)
@@ -1274,9 +1304,10 @@ export class OfficeState {
     const key = `${parentAgentId}:${parentToolId}`;
     if (this.subagentIdMap.has(key)) return this.subagentIdMap.get(key)!;
 
-    const id = this.nextSubagentId--;
     const parentCh = this.characters.get(parentAgentId);
     const spot = this.resyncSubagentSpots.get(key);
+    // Back from a resync it keeps its id, which says how old it is.
+    const id = spot?.id ?? this.nextSubagentId--;
     const { palette, repeat } = spot ?? this.subagentLook(parentCh, parentToolId);
 
     // Spawn on the free walkable tile closest to the parent's seat (or to the
@@ -1310,7 +1341,9 @@ export class OfficeState {
       startMatrixEffect(ch, 'spawn');
     }
     this.characters.set(id, ch);
-    // One that stood without a seat before a resync stays as it was.
+    // One that stood without a seat before a resync waits on; a new one lets
+    // those who wait already go first.
+    if (!spot) this.seatWaitingSubagents();
     if (!ch.seatId && (!spot || spot.seatId)) this.seatSubagent(ch);
 
     this.subagentIdMap.set(key, id);
@@ -1356,7 +1389,8 @@ export class OfficeState {
       const ch = this.characters.get(id);
       if (ch && ch.matrixEffect !== 'despawn') {
         const { x, y, tileCol, tileRow, dir, palette, repeat, seatId } = ch;
-        this.resyncSubagentSpots.set(key, { x, y, tileCol, tileRow, dir, palette, repeat, seatId });
+        const spot = { id, x, y, tileCol, tileRow, dir, palette, repeat, seatId };
+        this.resyncSubagentSpots.set(key, spot);
       }
       if (ch) this.releaseSeat(ch);
       this.characters.delete(id);
@@ -1364,6 +1398,7 @@ export class OfficeState {
     }
     this.subagentIdMap.clear();
     this.subagentMeta.clear();
+    this.resyncSeatsHold = RESYNC_SEATS_HOLD_SEC;
   }
 
   /** Remove all sub-agents belonging to a parent agent */
@@ -1682,6 +1717,9 @@ export class OfficeState {
 
   update(dt: number): void {
     if (this.buildout.advance(dt)) this.rebuildFurnitureInstances();
+
+    if (this.resyncSeatsHold > 0) this.resyncSeatsHold -= dt;
+    this.seatWaitingSubagents();
 
     // Furniture animation cycling
     const prevFrame = Math.floor(this.furnitureAnimTimer / FURNITURE_ANIM_INTERVAL_SEC);

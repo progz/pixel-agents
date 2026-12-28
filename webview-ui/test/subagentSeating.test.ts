@@ -10,7 +10,7 @@
 
 import assert from 'node:assert/strict';
 
-import { beforeAll, test } from 'vitest';
+import { beforeAll, test, vi } from 'vitest';
 
 import type { FurnitureInteractive } from '../../core/src/furniture/interactive.js';
 import { HELPER_FOLLOW_RADIUS_TILES, HELPER_STAND_UP_DELAY_SEC } from '../src/constants.js';
@@ -364,6 +364,186 @@ test('a Teammate linked late moves closer, but never from a PC to a chair withou
   os.addAgent(3, 2, 0, 'd', true);
   os.setTeamInfo(3, 'team', 'tester', false, 1);
   assert.equal(os.characters.get(3)!.seatId, 'd', 'keeps its PC');
+  assertSeatsAddUp(os);
+});
+
+/** Desks a, b: agent 1 at a, the first sub-agent at b, the others standing. */
+function crowded(...toolIds: string[]): { os: OfficeState; subs: Character[] } {
+  const os = office([...A, ...B]);
+  const subs = toolIds.map((toolId) => add(os, toolId));
+  run(os, 6);
+  assertSitsIn(os, subs[0], 'b');
+  for (const sub of subs.slice(1)) assertStandsByParent(os, sub);
+  return { os, subs };
+}
+
+test('a sub-agent ends: the oldest one standing takes its seat, then the next', () => {
+  const { os, subs } = crowded('t1', 't2', 't3');
+  os.removeSubagent(1, 't1');
+  run(os, 8);
+  assertSitsIn(os, subs[1], 'b');
+  assertStandsByParent(os, subs[2]);
+  assertSeatsAddUp(os);
+
+  os.removeSubagent(1, 't2');
+  run(os, 8);
+  assertSitsIn(os, subs[2], 'b');
+  assertSeatsAddUp(os);
+});
+
+test("another agent's sub-agents all end: a standing one takes a seat of theirs", () => {
+  const os = office([...A, ...B, ...C]);
+  os.addAgent(2, 1, 0, 'c', true);
+  os.addSubagent(2, 'other');
+  const sub = add(os);
+  run(os, 6);
+  assertStandsByParent(os, sub);
+  os.removeAllSubagents(2);
+  run(os, 8);
+  assertSitsIn(os, sub, 'b');
+  assertSeatsAddUp(os);
+});
+
+test('one spawned as a seat is freed does not jump the queue', () => {
+  const { os, subs } = crowded('t1', 't2');
+  os.removeSubagent(1, 't1');
+  const late = add(os, 't3');
+  assert.deepEqual([subs[1].seatId, late.seatId], ['b', null]);
+  assertSeatsAddUp(os);
+});
+
+test('the main agent that took its seat leaves: the sub-agent sits there again', () => {
+  const { os, subs } = crowded('t1');
+  os.addAgent(2, 1, 0, undefined, true);
+  run(os, 8);
+  assertStandsByParent(os, subs[0]);
+  os.removeAgent(2);
+  run(os, 8);
+  assertSitsIn(os, subs[0], 'b');
+  assertSeatsAddUp(os);
+});
+
+test('a Teammate leaves: a standing sub-agent takes its seat', () => {
+  const os = office([...A, ...B]);
+  os.addAgent(2, 1, 0, undefined, true, undefined, 1);
+  const sub = add(os);
+  run(os, 3);
+  assertStandsByParent(os, sub);
+  os.removeAgent(2);
+  run(os, 8);
+  assertSitsIn(os, sub, 'b');
+  assertSeatsAddUp(os);
+});
+
+test('an agent changes seats: a standing sub-agent takes the one it left', () => {
+  const os = office([...A, ...B, ...C]);
+  os.addAgent(2, 1, 0, 'b', true);
+  os.addAgent(3, 2, 0, 'c', true);
+  const sub = add(os);
+  run(os, 3);
+  assertStandsByParent(os, sub);
+  // Someone else's seat: agent 2 keeps its own, and it is not given twice.
+  os.reassignSeat(2, 'c');
+  assert.equal(os.characters.get(2)!.seatId, 'b');
+  run(os, 3);
+  assert.equal(sub.seatId, null);
+  assertSeatsAddUp(os);
+
+  os.removeAgent(3);
+  os.reassignSeat(2, 'c');
+  run(os, 8);
+  assertSitsIn(os, sub, 'b');
+  assertSeatsAddUp(os);
+});
+
+test('a resync: a seat goes back to the one that sat there, or to one standing if it ended', () => {
+  const { os } = crowded('t1', 't2');
+  os.detachSubagentsForResync();
+  run(os, 0.5); // frames go by before the replay
+  // The replay lists the standing one first.
+  const standing = add(os, 't2');
+  run(os, 0.5);
+  assert.equal(standing.seatId, null, 'the seat waits for the one that sat there');
+  assertSitsIn(os, add(os, 't1'), 'b');
+  run(os, 5);
+  assertStandsByParent(os, standing);
+  assertSeatsAddUp(os);
+
+  os.detachSubagentsForResync();
+  const left = add(os, 't2'); // t1 ended meanwhile
+  run(os, 10);
+  assertSitsIn(os, left, 'b');
+  assertSeatsAddUp(os);
+});
+
+test('a resync keeps their order: the oldest still goes first, however the replay lists them', () => {
+  const { os } = crowded('t1', 't2', 't3');
+  os.detachSubagentsForResync();
+  const [third, second, first] = ['t3', 't2', 't1'].map((toolId) => add(os, toolId));
+  assert.ok(first.id > second.id && second.id > third.id);
+  run(os, 3);
+  os.removeSubagent(1, 't1');
+  run(os, 8);
+  assertSitsIn(os, second, 'b');
+  assertStandsByParent(os, third);
+});
+
+test('a new main agent comes before a standing sub-agent for a freed seat', () => {
+  const { os, subs } = crowded('t1', 't2');
+  os.removeSubagent(1, 't1');
+  os.addAgent(2, 1, 0, undefined, true);
+  run(os, 8);
+  assert.equal(os.characters.get(2)!.seatId, 'b');
+  assertStandsByParent(os, subs[1]);
+
+  // Even once the sub-agent is on its way there.
+  os.removeAgent(2);
+  run(os, 0.5);
+  assert.equal(subs[1].seatId, 'b');
+  os.addAgent(3, 1, 0, undefined, true);
+  assert.equal(os.characters.get(3)!.seatId, 'b');
+  assertSeatsAddUp(os);
+});
+
+test('a seated sub-agent stays put when a better seat is freed', () => {
+  const os = office([...A, ...B, PLAIN]);
+  os.addAgent(2, 1, 0, 'b', true);
+  const sub = add(os);
+  run(os, 6);
+  assertSitsIn(os, sub, 'plain');
+  os.removeAgent(2);
+  run(os, 5);
+  assertSitsIn(os, sub, 'plain');
+  assertSeatsAddUp(os);
+});
+
+test('seats are looked for once per freed seat, not on every frame', () => {
+  // Desk b is walled off: agent 2 sits there, and leaves a seat no one can walk to.
+  const layout = layoutOf([...A, ...B]);
+  for (const [col, row] of [
+    [3, 3],
+    [5, 3],
+    [4, 4],
+  ]) {
+    layout.tiles[row * COLS + col] = TileType.WALL;
+  }
+  const os = new OfficeState(layout);
+  os.addAgent(1, 0, 0, 'a', true);
+  os.addAgent(2, 1, 0, 'b', true);
+  const sub = add(os);
+  run(os, 3);
+  const search = vi.spyOn(os as unknown as { seatNear: () => string | null }, 'seatNear');
+  run(os, 5);
+  assert.equal(search.mock.calls.length, 0);
+  os.removeAgent(2);
+  run(os, 5);
+  assert.equal(search.mock.calls.length, 1);
+  assertStandsByParent(os, sub);
+
+  // The wall goes: a layout change looks again.
+  os.rebuildFromLayout(layoutOf([...A, ...B]));
+  run(os, 8);
+  assertSitsIn(os, sub, 'b');
   assertSeatsAddUp(os);
 });
 
