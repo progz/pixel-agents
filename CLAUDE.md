@@ -419,7 +419,7 @@ Toggle via the "Layout" button. Tools: Select (default), Floor paint, Wall paint
 
 Settings → A Room per Conversation (standalone only, off by default): a generated room per open conversation, one shared meeting room, and the drawn office as the break room.
 
-- **The server alone builds them**: core's pure, idempotent `planRooms` over the saved layout, applied by `ConversationRooms`; never while an editor holds unsaved changes, never over what the user drew; a room edited by hand becomes theirs. One server owns the rooms of a shared layout.
+- **The server alone builds them**: core's pure, idempotent `planRooms` over the saved layout, applied by `ConversationRooms`, drawn by `roomDrawing.ts` (change it = raise `ROOM_DESIGN`); never while an editor holds unsaved changes, never over what the user drew; a room edited by hand becomes theirs. One server owns the rooms of a shared layout.
 - **The office alone seats agents** (`RoomsController`), by the facts on `layoutLoaded.conversationRooms`.
 
 ## Asset System

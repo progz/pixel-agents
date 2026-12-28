@@ -8,6 +8,7 @@ import * as path from 'path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  type ColorValue,
   createFurnitureCatalog,
   findPath,
   type FurnitureCatalog,
@@ -19,6 +20,7 @@ import {
   walkGrid,
 } from '../../core/src/layout/index.js';
 import {
+  MAIN_DESK_COLOR,
   MEETING_POSTS,
   MEETING_ROOM_LABEL,
   type OpenConversation,
@@ -108,24 +110,40 @@ describe('conversation rooms', () => {
       'app 2',
       'app 3',
     ]);
-    expect(posts(p)).toEqual({ a: 6, b: 6, c: 6 });
+    expect(posts(p)).toEqual({ a: 5, b: 5, c: 5 });
     expect(p.state.meeting!.posts).toBe(MEETING_POSTS);
     expect(p.linked).toBe(true);
     expect(p.unplaced).toEqual([]);
   });
 
-  it('keeps a room as it is until it is short of posts, then adds just those', () => {
-    const p6 = plan(open({ a: 6 }));
-    expect(posts(p6)).toEqual({ a: 6 });
-    expect(planRooms(catalog, p6.layout, p6.state, open({ a: 3 }))!.changed).toBe(false);
-    let last = p6;
-    for (const n of [7, 8, 9, 10, 15]) {
-      const next = plan(open({ a: n }), last);
-      expect(posts(next)).toEqual({ a: n });
-      // What stood stays where it stood.
-      expect(next.layout.furniture).toEqual(expect.arrayContaining(last.layout.furniture));
+  it('grows by whole tables, whichever side the door is on, moving plants only', () => {
+    const first = plan(open({ a: 5, b: 1 }));
+    expect(posts(first)).toEqual({ a: 5, b: 5 });
+    expect(first.state.rooms.map((r) => r.door).sort()).toEqual(['left', 'right']);
+    expect(planRooms(catalog, first.layout, first.state, open({ a: 3, b: 1 }))!.changed).toBe(
+      false,
+    );
+    let last = first;
+    for (const [members, want] of [
+      [6, 9],
+      [10, 13],
+      [14, 15],
+    ]) {
+      const next = plan(open({ a: members, b: members }), last);
+      expect(posts(next)).toEqual({ a: want, b: want });
+      const plants = /-(corner|big-plant)$/;
+      expect(next.layout.furniture).toEqual(
+        expect.arrayContaining(last.layout.furniture.filter((f) => !plants.test(f.uid))),
+      );
       last = next;
     }
+    expect(last.layout.furniture.some((f) => f.uid.endsWith('big-plant'))).toBe(false);
+    last = plan(open({ a: 15 }), last);
+    // Straight to the size needed, in one go, it is the same room.
+    const once = plan(open({ a: 15 }), plan(open({ a: 1 })));
+    const byUid = (p: RoomsPlan) =>
+      [...p.layout.furniture].sort((x, y) => x.uid.localeCompare(y.uid));
+    expect(byUid(once)).toEqual(byUid(last));
     expect(last.canGrow.has('a')).toBe(false);
     // Seventeen agents and the main one: no more than fifteen posts.
     expect(planRooms(catalog, last.layout, last.state, open({ a: 18 }))!.changed).toBe(false);
@@ -133,21 +151,40 @@ describe('conversation rooms', () => {
     expect(posts(plan(open({ a: 1 }), last))).toEqual({ a: 15 });
   });
 
-  it('holds ten rooms of fifteen posts, or twenty-one of six', () => {
-    const big = plan(many(10, 15));
+  it('holds nine rooms of fifteen posts, or thirteen of nine', () => {
+    const big = plan(many(9, 15));
     expect(new Set(Object.values(posts(big)))).toEqual(new Set([15]));
-    const small = plan(many(21, 1));
+    const small = plan(many(13, 9));
+    expect(new Set(Object.values(posts(small)))).toEqual(new Set([9]));
     expect(small.unplaced).toEqual([]);
-    expect(plan(many(22, 1)).unplaced).toEqual(['c21']);
+    expect(plan(many(14, 1)).unplaced).toEqual(['c13']);
+    // The tenth is in no one's way.
+    const ten = plan(many(10, 9));
+    expect([...ten.canGrow]).toHaveLength(9);
+  });
+
+  it('gives the main agent’s desk its colour, and tells any other', () => {
+    const p = plan(open({ a: 1 }));
+    const recolour = (uid: string, color: ColorValue | undefined): RoomsPlan => {
+      const furniture = p.layout.furniture.map((f) => (f.uid === uid ? { ...f, color } : f));
+      return planRooms(catalog, { ...p.layout, furniture }, p.state, open({ a: 1 }))!;
+    };
+    const desk = p.layout.furniture.find((f) => f.uid === 'room-1-desk')!;
+    expect(desk.color).toEqual(MAIN_DESK_COLOR);
+    expect(recolour('room-1-desk', { ...MAIN_DESK_COLOR }).state.rooms[0].kept).toBeUndefined();
+    expect(recolour('room-1-desk', { ...MAIN_DESK_COLOR, h: 10 }).state.rooms[0].kept).toBe(true);
+    expect(recolour('room-1-desk', undefined).state.rooms[0].kept).toBe(true);
+    expect(recolour('room-1-table-0', { ...MAIN_DESK_COLOR }).state.rooms[0].kept).toBe(true);
   });
 
   it('never grows a room into its neighbour', () => {
-    // The twelfth takes the lower half of a slot: the one above it is stuck.
+    // The eleventh goes under another room: that one is stuck.
     const p = plan(many(12, 1));
-    const stuck = p.state.rooms.filter((r) => !p.canGrow.has(r.key!)).map((r) => r.key!);
+    const small = plan(many(12, 9), p);
+    const stuck = small.state.rooms.filter((r) => !small.canGrow.has(r.key!)).map((r) => r.key!);
     expect(stuck.length).toBeGreaterThan(0);
     const grown = plan(many(12, 15), p);
-    for (const key of stuck) expect(posts(grown)[key]).toBe(6);
+    for (const key of stuck) expect(posts(grown)[key]).toBe(9);
     const rects = grown.state.rooms.map((r) => roomRect(r));
     for (const [i, a] of rects.entries()) {
       for (const b of rects.slice(i + 1)) {
@@ -179,10 +216,10 @@ describe('conversation rooms', () => {
     const big = plan(open({ a: 9, b: 1 }), small);
     // A browser saved the layout it had before.
     const back = plan(open({ a: 9, b: 1 }), { layout: small.layout, state: big.state });
-    expect(posts(back)).toEqual({ a: 9, b: 6 });
+    expect(posts(back)).toEqual({ a: 9, b: 5 });
     // Or the one from before any room.
     const all = plan(open({ a: 9, b: 1 }), { layout: office, state: big.state });
-    expect(posts(all)).toEqual({ a: 9, b: 6 });
+    expect(posts(all)).toEqual({ a: 9, b: 5 });
   });
 
   it('leaves a room edited by hand to the user', () => {

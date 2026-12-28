@@ -25,15 +25,17 @@ import {
   MEETING_POSTS,
   MEETING_ROOM_ID,
   MEETING_ROOM_LABEL,
+  ROOM_DESIGN,
   ROOM_POSTS_MAX,
-  ROOM_POSTS_START,
+  ROOM_POSTS_SMALL,
+  ROOM_POSTS_STEPS,
   ROOM_TINTS,
   ROOM_UID_PREFIX,
 } from './constants.js';
+import { postsFor } from './roomDrawing.js';
 import {
   inspectRoom,
   isFree,
-  postTile,
   type Rect,
   roomFurniture,
   roomRect,
@@ -42,6 +44,7 @@ import {
   roomTiles,
   roomTint,
   sameLook,
+  samePiece,
   uidPrefix,
   type WallLook,
 } from './roomShape.js';
@@ -53,6 +56,7 @@ import {
   meetingPlace,
   type RoomSite,
   roomSlots,
+  tightSlots,
 } from './site.js';
 
 /** A conversation open in the office. */
@@ -75,6 +79,8 @@ export interface BuiltRoom extends RoomSpec {
 /** What the office built so far. Saved beside the layout, never in it. */
 export interface RoomsState {
   version: 1;
+  /** The drawing its rooms were built to (ROOM_DESIGN); absent = the first one. */
+  design?: number;
   /** The grid before the first room, given back when the rooms go. */
   grid: { cols: number; rows: number };
   site: RoomSite;
@@ -94,10 +100,18 @@ export interface RoomsPlan {
   origin: TilePos | null;
   /** The conversations with no room of their own: no place is left. */
   unplaced: string[];
-  /** The rooms (by conversation) that can still take one more post. */
+  /** The rooms (by conversation) that can still take one more table. */
   canGrow: Set<string>;
   /** Whether the rooms can be walked to from the drawn office. */
   linked: boolean;
+}
+
+/** Whether rooms built to another drawing still stand in the layout. They can't
+ *  be told from edited ones here, so nothing is planned round them. */
+export function hasOtherDesign(state: RoomsState, layout: OfficeLayout): boolean {
+  return (
+    state.design !== ROOM_DESIGN && layout.furniture.some((f) => f.uid.startsWith(ROOM_UID_PREFIX))
+  );
 }
 
 /** Null when the drawn office leaves no place for any of it. */
@@ -150,10 +164,11 @@ export function planRooms(
   // Grow the rooms that are short of posts.
   for (const [i, room] of rooms.entries()) {
     if (room.kept || room.key === null) continue;
-    const wanted = Math.min(ROOM_POSTS_MAX, byKey.get(room.key)!.members);
-    let posts = wanted;
-    while (posts > room.posts && !growthIsFree(catalog, draft.layout, room, posts)) posts--;
-    if (posts <= room.posts) continue;
+    const wanted = postsFor(byKey.get(room.key)!.members);
+    const posts = ROOM_POSTS_STEPS.filter(
+      (n) => n > room.posts && n <= wanted && growthIsFree(catalog, draft.layout, room, n),
+    ).at(-1);
+    if (posts === undefined) continue;
     rooms[i] = { ...room, posts };
     draft.grow(room, rooms[i], wall);
   }
@@ -168,14 +183,14 @@ export function planRooms(
       continue;
     }
     const id = String(state.nextId++);
-    const most = place.full ? ROOM_POSTS_MAX : ROOM_POSTS_START;
+    const most = place.full ? ROOM_POSTS_MAX : ROOM_POSTS_SMALL;
     const room: BuiltRoom = {
       id,
       key,
       col: place.col,
       row: place.row,
       door: place.door,
-      posts: Math.min(most, Math.max(ROOM_POSTS_START, members)),
+      posts: Math.min(most, postsFor(members)),
       label: freeLabel(draft.layout, rooms, directory),
       tint: (Number(id) - 1) % ROOM_TINTS.length,
     };
@@ -196,7 +211,7 @@ export function planRooms(
   const canGrow = new Set<string>();
   for (const room of rooms) {
     if (room.key === null || room.kept || room.posts >= ROOM_POSTS_MAX) continue;
-    if (growthIsFree(catalog, after, room, room.posts + 1)) canGrow.add(room.key);
+    if (growthIsFree(catalog, after, room, postsFor(room.posts + 1))) canGrow.add(room.key);
   }
   return {
     layout: after,
@@ -270,6 +285,7 @@ function firstState(catalog: FurnitureCatalog, layout: OfficeLayout): RoomsState
   const fits = isFree(catalog, layout, roomRect(meeting));
   return {
     version: 1,
+    design: ROOM_DESIGN,
     grid: { cols: layout.cols, rows: layout.rows },
     site,
     wall,
@@ -279,8 +295,8 @@ function firstState(catalog: FurnitureCatalog, layout: OfficeLayout): RoomsState
   };
 }
 
-/** Whether the rows `room` needs to have `posts` posts are free (the posts of
- *  its last row stand on floor it already has). */
+/** Whether the rows `room` needs to have `posts` posts are free (its second
+ *  table stands on floor it already has). */
 function growthIsFree(
   catalog: FurnitureCatalog,
   layout: OfficeLayout,
@@ -295,22 +311,17 @@ function growthIsFree(
 }
 
 /** The next place for a room: a slot free from top to bottom, so it can grow;
- *  once there is none, half of one. */
+ *  once there is none, wherever a small one fits. */
 function freePlace(catalog: FurnitureCatalog, layout: OfficeLayout, site: RoomSite) {
-  const slots = roomSlots(site);
   const tall = roomSize('', ROOM_POSTS_MAX);
-  const small = roomSize('', ROOM_POSTS_START);
+  const small = roomSize('', ROOM_POSTS_SMALL);
   const free = (col: number, row: number, size: { cols: number; rows: number }) =>
     isFree(catalog, layout, { col, row, ...size });
-  const whole = slots.find((s) => s.full && free(s.col, s.row, tall));
-  if (whole) return whole;
-  // The slots given last give up their room to grow first.
-  const halves = slots
-    .slice()
-    .reverse()
-    .flatMap((s) => (s.full ? [s, { ...s, row: s.row + small.rows }] : [s]))
-    .map((s) => ({ ...s, full: false }));
-  return halves.find((s) => free(s.col, s.row, small)) ?? null;
+  return (
+    roomSlots(site).find((s) => s.full && free(s.col, s.row, tall)) ??
+    tightSlots(site).find((s) => free(s.col, s.row, small)) ??
+    null
+  );
 }
 
 function freeLabel(layout: OfficeLayout, rooms: readonly BuiltRoom[], directory: string): string {
@@ -341,13 +352,23 @@ class Draft {
     }
   }
 
-  /** `from` becomes `to`: more posts, the ones it has left alone. */
+  /** `from` becomes `to`: more tables, the posts it has left alone; only plants
+   *  move or go. */
   grow(from: RoomSpec, to: RoomSpec, wall: WallLook): void {
-    this.open(postTile(to, from.posts));
+    const wanted = roomFurniture(to);
+    const added = wanted.find((f) => f.uid === `${uidPrefix(to.id)}chair-${from.posts}`);
+    this.open(added ?? to);
     this.reach(roomRect(to));
     this.setTiles(to, wall);
-    const have = new Set(this.layout.furniture.map((f) => f.uid));
-    this.layout.furniture.push(...roomFurniture(to).filter((f) => !have.has(f.uid)));
+    const missing = new Map(wanted.map((f) => [f.uid, f]));
+    const prefix = uidPrefix(to.id);
+    this.layout.furniture = this.layout.furniture.flatMap((f) => {
+      if (!f.uid.startsWith(prefix)) return [f];
+      const want = missing.get(f.uid);
+      missing.delete(f.uid);
+      return want ? [samePiece(f, want) ? f : want] : [];
+    });
+    this.layout.furniture.push(...missing.values());
   }
 
   remove(spec: RoomSpec): void {

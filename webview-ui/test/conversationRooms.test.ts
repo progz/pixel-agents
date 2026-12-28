@@ -39,12 +39,12 @@ test('a new agent stands in its room while it is built, then sits', () => {
   assert.ok(o.isSeated(o.ch(1)));
 });
 
-test('five sub-agents sit in their room as it is', () => {
+test('four sub-agents sit in their room as it is', () => {
   const o = new RoomsOffice();
   o.open(1);
   o.run(SETTLE);
   const { writes } = o;
-  const subs = o.spawn(1, 5);
+  const subs = o.spawn(1, 4);
   o.sync();
   assert.equal(o.writes, writes);
   for (const id of subs) assert.equal(o.standsIn(o.ch(id)), o.area(1));
@@ -62,7 +62,7 @@ test('eight at once: one change of the layout, nine posts, all seated', () => {
   o.run(SETTLE);
   const { writes } = o;
   const subs = o.spawn(1, 8);
-  assert.equal(subs.filter((id) => !o.ch(id).seatId).length, 3); // they wait
+  assert.equal(subs.filter((id) => !o.ch(id).seatId).length, 4); // they wait
   assert.ok(subs.every((id) => o.standsIn(o.ch(id)) === o.area(1)));
   o.sync();
   assert.equal(o.writes, writes + 1);
@@ -146,7 +146,7 @@ test('two conversations overflowing at once, a full meeting room, then freed pos
   o.open(1);
   o.open(2);
   o.run(SETTLE);
-  // Neither room can grow (walled in): 5 more each, then the meeting room's 10.
+  // Neither room can grow (walled in): 4 more each, then the meeting room's 12.
   o.sync({ canGrow: false });
   const a = o.spawn(1, 12, 'a');
   const b = o.spawn(2, 8, 'b');

@@ -14,6 +14,8 @@
  * - **Never over a person's work**: nothing is written while an office has
  *   unsaved layout changes; it is done once they are saved or dropped. Every
  *   save is looked at again, since it may hold an older layout.
+ * - **Rooms of another drawing** (an older build's): nothing is touched nor built
+ *   until they are gone from the layout; the user is told what to do.
  * - **One server** runs the rooms of a shared layout.json (roomsFile.ts).
  */
 
@@ -30,9 +32,11 @@ import type {
 } from '../../../core/src/messages.js';
 import type { HookProvider } from '../../../core/src/provider.js';
 import {
+  hasOtherDesign,
   type OpenConversation,
   planRooms,
   removeRooms,
+  ROOM_DESIGN,
   ROOM_UID_PREFIX,
   type RoomsPlan,
 } from '../../../core/src/rooms/index.js';
@@ -84,6 +88,8 @@ export class ConversationRooms {
   private plan: Pick<RoomsPlan, 'canGrow' | 'unplaced' | 'linked'> | null = null;
   /** Another server runs the rooms. */
   private passive = false;
+  /** Rooms of another drawing stand in the layout. */
+  private otherDesign = false;
   private facts: RoomsFacts = OFF;
   private sentFacts = JSON.stringify(OFF);
   private readonly editing = new Set<object>();
@@ -225,12 +231,17 @@ export class ConversationRooms {
       this.announce(null, null);
       return;
     }
-    // Ours already, or nobody's: carry on from what is saved.
-    if (!this.record) this.takeOver(saved);
-
     const catalog = catalogOf(this.deps.places.catalog());
     const layout = layoutFromJson(this.deps.places.layout());
     if (!catalog || !layout) return;
+    this.otherDesign = !!saved?.state && hasOtherDesign(saved.state, layout);
+    if (this.otherDesign) {
+      this.forget();
+      this.announce(null, null);
+      return;
+    }
+    // Ours already, or nobody's: carry on from what is saved.
+    if (!this.record) this.takeOver(saved);
     const locked = this.editing.size > 0;
 
     if (!enabled) {
@@ -279,6 +290,8 @@ export class ConversationRooms {
 
   private takeOver(saved: RoomsRecord | null): void {
     this.record = saved ?? { version: 1, owner: null, state: null, sessions: {} };
+    // Its rooms of another drawing are gone from the layout: start over.
+    if (this.record.state?.design !== ROOM_DESIGN) this.record = { ...this.record, state: null };
     this.conversations.clear();
     for (const room of this.record.state?.rooms ?? []) {
       if (room.key === null) continue;
@@ -423,6 +436,9 @@ export class ConversationRooms {
   }
 
   private currentFacts(): RoomsFacts {
+    if (this.otherDesign && !this.passive && this.enabled()) {
+      return { ...OFF, notice: 'otherDesign' };
+    }
     if (!this.record || this.passive || !this.enabled()) return OFF;
     if (!this.plan && !this.record.state) {
       // Nothing could be built: agents are seated as usual, and the user told.

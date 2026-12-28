@@ -1,0 +1,13 @@
+{
+  "id": "MEETING_TABLE",
+  "name": "Meeting Table",
+  "category": "desks",
+  "type": "asset",
+  "canPlaceOnWalls": false,
+  "canPlaceOnSurfaces": false,
+  "backgroundTiles": 1,
+  "width": 176,
+  "height": 64,
+  "footprintW": 11,
+  "footprintH": 4
+}

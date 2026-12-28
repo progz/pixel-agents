@@ -2,11 +2,11 @@
  * One generated room: what it is made of, and whether the one standing in a
  * layout is still what the office built.
  *
- * A room is entirely derived from its spec (place, door, number of posts), so
- * any size it ever had can be rebuilt to compare with: a room that matches one
- * is ours (maybe out of date, from a stale save), anything else was edited by
- * hand. Posts keep their place whatever the size: a room grows by whole rows,
- * downwards.
+ * A room is entirely derived from its spec (place, door, number of posts) and
+ * its drawing (roomDrawing.ts), so any size it ever had can be rebuilt to
+ * compare with: a room that matches one is ours (maybe out of date, from a stale
+ * save), anything else was edited by hand. Posts keep their place whatever the
+ * size: a room grows by whole tables, then downwards.
  */
 
 import { catalogEntry, type FurnitureCatalog } from '../layout/catalog.js';
@@ -19,19 +19,21 @@ import type {
 } from '../layout/types.js';
 import { TileType } from '../layout/types.js';
 import {
-  MEETING_BOARD,
-  MEETING_POSTS_PER_ROW,
   MEETING_ROOM_ID,
   MEETING_TINT,
-  POST_CHAIR,
-  POST_DESK,
-  POST_PC,
   ROOM_FLOOR,
-  ROOM_POSTS_PER_ROW,
-  ROOM_SHELF,
   ROOM_TINTS,
   ROOM_UID_PREFIX,
 } from './constants.js';
+import {
+  drawMeetingRoom,
+  drawRoom,
+  MEETING_COLS,
+  MEETING_ROWS,
+  postsFor,
+  ROOM_COLS,
+  roomRows,
+} from './roomDrawing.js';
 
 /** Which wall the opening is in. Side and top ones never move as a room grows. */
 export type RoomDoor = 'left' | 'right' | 'top';
@@ -73,18 +75,12 @@ export interface RoomTile {
   carpet: CarpetTile | null;
 }
 
-const POST_COLS = 3;
-const POST_ROWS = 3;
-
 const isMeeting = (spec: Pick<RoomSpec, 'id'>): boolean => spec.id === MEETING_ROOM_ID;
-const perRow = (spec: Pick<RoomSpec, 'id'>): number =>
-  isMeeting(spec) ? MEETING_POSTS_PER_ROW : ROOM_POSTS_PER_ROW;
 
-/** Width and height of a room with `posts` posts: two walls, an aisle down the
- *  door's side and one along the bottom. */
+/** Width and height of a room with `posts` posts, walls included. */
 export function roomSize(id: string, posts: number): { cols: number; rows: number } {
-  const per = perRow({ id });
-  return { cols: per * POST_COLS + 3, rows: Math.ceil(posts / per) * POST_ROWS + 3 };
+  if (isMeeting({ id })) return { cols: MEETING_COLS, rows: MEETING_ROWS };
+  return { cols: ROOM_COLS, rows: roomRows(posts) };
 }
 
 export function roomRect(spec: RoomSpec, posts = spec.posts): Rect {
@@ -95,25 +91,18 @@ export function uidPrefix(id: string): string {
   return `${ROOM_UID_PREFIX}${id}-`;
 }
 
-/** Where post `index`'s desk stands. */
-export function postTile(spec: RoomSpec, index: number): { col: number; row: number } {
-  const per = perRow(spec);
-  const first = spec.door === 'right' ? spec.col + 1 : spec.col + 2;
-  return {
-    col: first + (index % per) * POST_COLS,
-    row: spec.row + 1 + Math.floor(index / per) * POST_ROWS,
-  };
+/** Whether a tile of the room's edge, from its corner, is its opening. */
+function isDoor(spec: RoomSpec, col: number, row: number): boolean {
+  // The meeting room's is clear of the plant in its corner.
+  if (spec.door === 'top') return col === 2 && row === 0;
+  // Two tiles high: the wall below hides the lower one.
+  return col === (spec.door === 'left' ? 0 : ROOM_COLS - 1) && (row === 1 || row === 2);
 }
 
-function aisleCol(spec: RoomSpec): number {
-  return spec.door === 'right' ? spec.col + roomSize(spec.id, 1).cols - 2 : spec.col + 1;
-}
-
-/** The tile of the room's opening. */
-export function doorTile(spec: RoomSpec): { col: number; row: number } {
-  if (spec.door === 'top') return { col: aisleCol(spec), row: spec.row };
-  const { cols } = roomSize(spec.id, 1);
-  return { col: spec.door === 'left' ? spec.col : spec.col + cols - 1, row: spec.row + 1 };
+function drawingOf(spec: RoomSpec) {
+  return isMeeting(spec)
+    ? drawMeetingRoom()
+    : drawRoom(spec.posts, Number(spec.id) || 0, spec.door === 'right');
 }
 
 export function roomTint(spec: RoomSpec): { floor: ColorValue; area: string } {
@@ -122,8 +111,7 @@ export function roomTint(spec: RoomSpec): { floor: ColorValue; area: string } {
 
 export function roomTiles(spec: RoomSpec, wall: WallLook): RoomTile[] {
   const rect = roomRect(spec);
-  const door = doorTile(spec);
-  const aisle = aisleCol(spec);
+  const { rugs } = drawingOf(spec);
   const { floor } = roomTint(spec);
   const out: RoomTile[] = [];
   for (let r = 0; r < rect.rows; r++) {
@@ -131,7 +119,7 @@ export function roomTiles(spec: RoomSpec, wall: WallLook): RoomTile[] {
       const col = rect.col + c;
       const row = rect.row + r;
       const edge = r === 0 || c === 0 || r === rect.rows - 1 || c === rect.cols - 1;
-      if (edge && !(col === door.col && row === door.row)) {
+      if (edge && !isDoor(spec, c, r)) {
         out.push({
           col,
           row,
@@ -143,8 +131,9 @@ export function roomTiles(spec: RoomSpec, wall: WallLook): RoomTile[] {
         });
         continue;
       }
-      // The rug: down the aisle, along the rows every room has.
-      const rug = col === aisle && r >= 2 && r <= POST_ROWS * 2;
+      const rug = rugs.find(
+        (g) => c >= g.col && c < g.col + g.cols && r >= g.row && r < g.row + g.rows,
+      );
       out.push({
         col,
         row,
@@ -152,7 +141,7 @@ export function roomTiles(spec: RoomSpec, wall: WallLook): RoomTile[] {
         color: floor,
         wallSet: null,
         area: spec.label,
-        carpet: rug ? { variant: 0 } : null,
+        carpet: rug ? { ...rug.carpet } : null,
       });
     }
   }
@@ -161,23 +150,13 @@ export function roomTiles(spec: RoomSpec, wall: WallLook): RoomTile[] {
 
 export function roomFurniture(spec: RoomSpec): PlacedFurniture[] {
   const prefix = uidPrefix(spec.id);
-  const out: PlacedFurniture[] = [];
-  for (let i = 0; i < spec.posts; i++) {
-    const { col, row } = postTile(spec, i);
-    out.push(
-      { uid: `${prefix}desk-${i}`, type: POST_DESK, col, row },
-      { uid: `${prefix}pc-${i}`, type: POST_PC, col: col + 1, row },
-      { uid: `${prefix}chair-${i}`, type: POST_CHAIR, col: col + 1, row: row + 2 },
-    );
-  }
-  // On the top wall, clear of the door.
-  const { col } = postTile(spec, 1);
-  out.push(
-    isMeeting(spec)
-      ? { uid: `${prefix}board`, type: MEETING_BOARD, col: col + 3, row: spec.row - 1 }
-      : { uid: `${prefix}shelf`, type: ROOM_SHELF, col, row: spec.row },
-  );
-  return out;
+  return drawingOf(spec).pieces.map(({ name, type, col, row, color }) => ({
+    uid: `${prefix}${name}`,
+    type,
+    col: spec.col + col,
+    row: spec.row + row,
+    ...(color ? { color: { ...color } } : {}),
+  }));
 }
 
 export function sameLook(a: ColorValue | null | undefined, b: ColorValue | null | undefined) {
@@ -241,16 +220,15 @@ export function inspectRoom(
     return isFree(catalog, layout, roomRect(spec)) ? { is: 'absent' } : { is: 'taken' };
   }
   const edited: RoomSighting = { is: 'edited', posts };
-  if (posts === 0) return edited;
+  // Not a size a room has.
+  if (!isMeeting(spec) && postsFor(posts) !== posts) return edited;
 
   const built = { ...spec, posts };
   const furniture = roomFurniture(built);
   if (furniture.length !== own.size) return edited;
   for (const want of furniture) {
     const have = own.get(want.uid);
-    const same =
-      have?.type === want.type && have.col === want.col && have.row === want.row && !have.color;
-    if (!same) return edited;
+    if (!have || !samePiece(have, want)) return edited;
   }
   for (const want of roomTiles(built, wall)) {
     if (!sameTile(layout, want)) return edited;
@@ -258,6 +236,16 @@ export function inspectRoom(
   const rect = roomRect(built);
   const foreign = layout.furniture.some((f) => !own.has(f.uid) && standsIn(catalog, f, rect));
   return foreign ? edited : { is: 'ours', posts };
+}
+
+/** Whether a piece is still where and as the office drew it, its colour included. */
+export function samePiece(have: PlacedFurniture, want: PlacedFurniture): boolean {
+  return (
+    have.type === want.type &&
+    have.col === want.col &&
+    have.row === want.row &&
+    sameLook(have.color, want.color)
+  );
 }
 
 function sameTile(layout: OfficeLayout, want: RoomTile): boolean {
@@ -269,6 +257,7 @@ function sameTile(layout: OfficeLayout, want: RoomTile): boolean {
     (want.tile !== TileType.WALL || (layout.wallSets?.[i] ?? 0) === want.wallSet) &&
     (layout.areaTiles?.[i] ?? null) === want.area &&
     (carpet === null) === (want.carpet === null) &&
-    (carpet?.variant ?? 0) === (want.carpet?.variant ?? 0)
+    (carpet?.variant ?? 0) === (want.carpet?.variant ?? 0) &&
+    sameLook(carpet?.color, want.carpet?.color)
   );
 }

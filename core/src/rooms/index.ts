@@ -2,5 +2,6 @@
 
 export * from './constants.js';
 export * from './planRooms.js';
+export { postsFor } from './roomDrawing.js';
 export * from './roomShape.js';
 export * from './site.js';

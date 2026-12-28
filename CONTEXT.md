@@ -237,11 +237,11 @@ _Avoid_: zone, region, room (what people call an Area; accept it in requests, do
 The assignment of a directory to one or more areas. Many directories may share an area. Agents launched into a directory prefer seats inside any of its areas.
 
 **Conversation room**:
-The room the office generates for one open conversation (a main agent, whatever session it runs), when the setting is on: 6 PC desks, growing one by one to 15 as its agents need them. All the conversation's agents work there. It goes shortly after the conversation closes; one the user edits by hand becomes theirs.
+The room the office generates for one open conversation (a main agent, whatever session it runs), when the setting is on: a desk apart for the main agent and a table of four, growing a table at a time to 15 posts as its agents need them. All the conversation's agents work there. It goes shortly after the conversation closes; one the user edits by hand becomes theirs.
 _Avoid_: Area (that's the label it carries), session room
 
 **Meeting room**:
-The one generated room shared by every conversation: 10 PC desks for the agents a conversation room has no desk left for, and for a conversation with no room.
+The one generated room shared by every conversation: 12 posts round one big table, for the agents a conversation room has no desk left for, and for a conversation with no room.
 _Avoid_: overflow room
 
 **Break room**:
