@@ -9,6 +9,7 @@ import { AgentStateStore } from '../src/agentStateStore.js';
 import { PAUSED_SPAWN_END_MS } from '../src/constants.js';
 import {
   scanForBackgroundAgentFiles,
+  scanForTeammateFiles,
   setHookProvider as setFileWatcherHookProvider,
   setSubagentWatch,
   setTeamProvider,
@@ -690,6 +691,39 @@ describe('background spawns (teams OFF) classified by sidecar name', () => {
       messages.some((m) => m.type === 'subagentClear' && m.parentToolId === SPAWN_TOOL_ID),
     ).toBe(true);
     expect(watch.isWatching(jsonlPath)).toBe(false);
+  });
+
+  it("a Teammate gets a character of its own, not its Lead's (background spawn)", () => {
+    lead.palette = 2;
+    lead.repeat = 0;
+    seedSidecar({ name: 'ghost-writer' });
+    spawnAndLaunch();
+
+    const teammate = [...agents.values()].find((a) => a.leadAgentId === 1)!;
+    expect(teammate.palette).toBeGreaterThanOrEqual(0);
+    expect(teammate.palette).not.toBe(2);
+  });
+
+  it("a Teammate gets a character of its own, not its Lead's (team scan)", () => {
+    lead.palette = 2;
+    lead.repeat = 0;
+    seedSidecar({ name: 'ghost-writer' });
+    scanForTeammateFiles(
+      tmpRoot,
+      LEAD_SESSION,
+      1,
+      { current: 2 },
+      agents,
+      new Map(),
+      pollingTimers,
+      waitingTimers,
+      permissionTimers,
+      () => {},
+    );
+
+    const teammate = [...agents.values()].find((a) => a.leadAgentId === 1)!;
+    expect(teammate.palette).toBeGreaterThanOrEqual(0);
+    expect(teammate.palette).not.toBe(2);
   });
 
   it("a Teammate of a Worktree agent wears its Lead's Worktree", () => {

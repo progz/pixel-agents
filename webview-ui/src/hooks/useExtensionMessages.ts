@@ -475,19 +475,15 @@ export function useExtensionMessages(
         }
         if (isTeammate && teammateParentId !== undefined) {
           markTeammate(id);
-          // Teammate: inherit parent's palette and workspace directoryName (teammate runs
-          // in the same workspace as the lead). Name shown via agentName (teamRoleLabel).
+          // Teammate: inherit parent's workspace directoryName (teammate runs in the
+          // same workspace as the lead). Name shown via agentName (teamRoleLabel).
           // Seat them at the free seat closest to the lead so the team clusters.
-          // The server's look wins (it copied the lead's when the teammate was
-          // created); the lead's character here is only a fallback.
+          // Its look is the server's, like any agent's.
           const parentCh = os.characters.get(teammateParentId);
-          const palette = (msg.palette as number | undefined) ?? parentCh?.palette;
-          const repeat =
-            msg.palette !== undefined ? (msg.repeat as number | undefined) : parentCh?.repeat;
           os.addAgent(
             id,
-            palette,
-            repeat,
+            msg.palette as number | undefined,
+            msg.repeat as number | undefined,
             undefined,
             undefined,
             parentCh?.directoryName,

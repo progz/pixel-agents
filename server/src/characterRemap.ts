@@ -19,8 +19,7 @@ export type PaletteRemap = (palette: number) => number | undefined;
 
 /**
  * Renumber this process's agents (and their persisted looks). An agent whose character was
- * deleted gets a new look the way a launch would (a teammate or spawn child copies its
- * lead's). Returns every agent whose look changed, for the office.
+ * deleted gets a new look the way a launch would. Returns every agent whose look changed, for the office.
  */
 export function remapAgentLooks(store: AgentStateStore, remap: PaletteRemap): AgentLook[] {
   const changed: AgentState[] = [];
@@ -38,16 +37,8 @@ export function remapAgentLooks(store: AgentStateStore, remap: PaletteRemap): Ag
       changed.push(agent);
     }
   }
-  // leads first, so a follower can copy its lead's new look
-  lost.sort((a, b) => Number(a.leadAgentId !== undefined) - Number(b.leadAgentId !== undefined));
   for (const agent of lost) {
-    const lead = agent.leadAgentId !== undefined ? store.get(agent.leadAgentId) : undefined;
-    if (lead?.palette !== undefined) {
-      agent.palette = lead.palette;
-      agent.repeat = lead.repeat;
-    } else {
-      assignPaletteIfNeeded(agent, store);
-    }
+    assignPaletteIfNeeded(agent, store);
     changed.push(agent);
   }
   if (changed.length === 0) return [];

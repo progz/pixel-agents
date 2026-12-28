@@ -53,7 +53,7 @@ export interface LaunchLook {
  * Give an agent its look (core chooseLook: the roster pick, else a Directory
  * default no one wears, else a random character no one wears; a character
  * already in the office as its next repeat). A no-op for an agent that
- * already has one (restored, or a teammate that copied its lead's).
+ * already has one (restored).
  */
 export function assignPaletteIfNeeded(
   agent: AgentState,

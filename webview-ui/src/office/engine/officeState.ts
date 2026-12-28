@@ -2,6 +2,7 @@ import { findPath, getWalkableTiles, isWalkable } from '../../../../core/src/lay
 import { spotBeside } from '../../../../core/src/layout/visitSpot.js';
 import { pairWorkstations } from '../../../../core/src/layout/workstations.js';
 import type { AgentWorktree, LayoutBuildout } from '../../../../core/src/messages.js';
+import type { Look } from '../../../../core/src/paletteUtils.js';
 import { chooseLook } from '../../../../core/src/paletteUtils.js';
 import {
   CHARACTER_HIT_HALF_WIDTH,
@@ -53,6 +54,12 @@ import { advanceMatrixEffect, startMatrixEffect } from './matrixEffectState.js';
 import { createPet, updatePet } from './petEntity.js';
 import { PiecesController } from './piecesController.js';
 import { anchorTile, closestFreeSeat } from './seatPlacement.js';
+import {
+  chooseSubagentLook,
+  forgetSubagentLook,
+  rememberedSubagentLook,
+  rememberSubagentLook,
+} from './subagentLook.js';
 import { VisitsController } from './visitsController.js';
 
 /** Whether a character sits in a chair: helpers stand by their lead, and a
@@ -135,12 +142,13 @@ export class OfficeState {
   /** Reverse lookup: sub-agent character ID → parent info */
   subagentMeta: Map<number, { parentAgentId: number; parentToolId: string }> = new Map();
   private nextSubagentId = -1;
-  /** Where each sub-agent stood when a resync detached it ("parentId:toolId" →
-   *  spot). A sub the resync replay re-creates returns there without a spawn
-   *  effect; one it doesn't was stale and stays gone. */
+  /** Where each sub-agent stood, and its look, when a resync detached it
+   *  ("parentId:toolId" → spot). A sub the resync replay re-creates returns
+   *  there, as it was, without a spawn effect; one it doesn't was stale and
+   *  stays gone. */
   private resyncSubagentSpots = new Map<
     string,
-    { x: number; y: number; tileCol: number; tileRow: number; dir: Character['dir'] }
+    Pick<Character, 'x' | 'y' | 'tileCol' | 'tileRow' | 'dir' | 'palette' | 'repeat'>
   >();
 
   /**
@@ -954,14 +962,12 @@ export class OfficeState {
     if (ch) ch.nickname = nickname;
   }
 
-  /** Give an agent a new look (its character moved in the list); its sub-agents wear it too. */
+  /** Give an agent a new look (its character moved in the list). Its sub-agents keep theirs. */
   setAgentLook(agentId: number, palette: number, repeat: number): void {
-    for (const ch of this.characters.values()) {
-      if (ch.id === agentId || (ch.isSubagent && ch.parentAgentId === agentId)) {
-        ch.palette = palette;
-        ch.repeat = repeat;
-      }
-    }
+    const ch = this.characters.get(agentId);
+    if (!ch) return;
+    ch.palette = palette;
+    ch.repeat = repeat;
   }
 
   /** Reassign an agent from their current seat to a new seat */
@@ -1113,15 +1119,31 @@ export class OfficeState {
     return this.buildout.tileMap() ?? this.tileMap;
   }
 
-  /** Create a sub-agent character with the parent's palette. Returns the sub-agent ID. */
+  /** The look of a sub-agent about to be created: the one this tab gave it
+   *  before a reload, else one of its own (chooseSubagentLook). */
+  private subagentLook(parentCh: Character | undefined, parentToolId: string): Look {
+    const paletteCount = getLoadedCharacterCount();
+    const remembered = rememberedSubagentLook(parentToolId, paletteCount);
+    if (remembered) return remembered;
+    const look = chooseSubagentLook({
+      toolId: parentToolId,
+      paletteCount,
+      parentPalette: parentCh?.palette,
+      worn: [...this.characters.values()].filter((ch) => ch.matrixEffect !== 'despawn'),
+    });
+    rememberSubagentLook(parentToolId, look);
+    return look;
+  }
+
+  /** Create a sub-agent character, with a look of its own. Returns the sub-agent ID. */
   addSubagent(parentAgentId: number, parentToolId: string): number {
     const key = `${parentAgentId}:${parentToolId}`;
     if (this.subagentIdMap.has(key)) return this.subagentIdMap.get(key)!;
 
     const id = this.nextSubagentId--;
     const parentCh = this.characters.get(parentAgentId);
-    const palette = parentCh ? parentCh.palette : 0;
-    const repeat = parentCh ? parentCh.repeat : 0;
+    const spot = this.resyncSubagentSpots.get(key);
+    const { palette, repeat } = spot ?? this.subagentLook(parentCh, parentToolId);
 
     // Spawn on the free walkable tile closest to the parent's seat (or to the
     // parent, when it has none) — where the helper will stay.
@@ -1144,7 +1166,6 @@ export class OfficeState {
     ch.parentAgentId = parentAgentId;
     // A sub-agent works on its parent's branch: same Worktree marker.
     ch.worktree = parentCh?.worktree;
-    const spot = this.resyncSubagentSpots.get(key);
     if (spot) {
       // Re-created by a resync replay: it never left, so no spawn effect.
       this.resyncSubagentSpots.delete(key);
@@ -1164,6 +1185,7 @@ export class OfficeState {
     const key = `${parentAgentId}:${parentToolId}`;
     const id = this.subagentIdMap.get(key);
     if (id === undefined) return;
+    forgetSubagentLook(parentToolId);
 
     const ch = this.characters.get(id);
     if (ch) {
@@ -1198,8 +1220,8 @@ export class OfficeState {
     for (const [key, id] of this.subagentIdMap) {
       const ch = this.characters.get(id);
       if (ch && ch.matrixEffect !== 'despawn') {
-        const { x, y, tileCol, tileRow, dir } = ch;
-        this.resyncSubagentSpots.set(key, { x, y, tileCol, tileRow, dir });
+        const { x, y, tileCol, tileRow, dir, palette, repeat } = ch;
+        this.resyncSubagentSpots.set(key, { x, y, tileCol, tileRow, dir, palette, repeat });
       }
       if (ch?.seatId) {
         const seat = this.seats.get(ch.seatId);
@@ -1218,6 +1240,7 @@ export class OfficeState {
     for (const [key, id] of this.subagentIdMap) {
       const meta = this.subagentMeta.get(id);
       if (meta && meta.parentAgentId === parentAgentId) {
+        forgetSubagentLook(meta.parentToolId);
         const ch = this.characters.get(id);
         if (ch) {
           if (ch.matrixEffect === 'despawn') {

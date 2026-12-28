@@ -762,12 +762,7 @@ export function scanForTeammateFiles(
       worktree: parentAgent?.worktree,
     });
 
-    if (parentAgent?.palette !== undefined) {
-      agent.palette = parentAgent.palette;
-      agent.repeat = parentAgent.repeat ?? 0;
-    } else {
-      assignPaletteIfNeeded(agent, agents);
-    }
+    assignPaletteIfNeeded(agent, agents);
     agents.set(id, agent);
     persistAgents();
 
@@ -914,12 +909,7 @@ export function scanForBackgroundAgentFiles(
       worktree: lead.worktree,
     });
 
-    if (lead.palette !== undefined) {
-      agent.palette = lead.palette;
-      agent.repeat = lead.repeat ?? 0;
-    } else {
-      assignPaletteIfNeeded(agent, agents);
-    }
+    assignPaletteIfNeeded(agent, agents);
     agents.set(id, agent);
 
     // Derived team: spawning a named agent makes the spawner a Lead, whether

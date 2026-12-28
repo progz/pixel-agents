@@ -164,8 +164,9 @@ describe('saving a list that moves characters', () => {
     const lead = store.get(1)!;
     expect(lead.palette).toBeGreaterThanOrEqual(0);
     expect(lead.palette).toBeLessThan(2);
-    // a teammate follows its lead
-    expect(store.get(5)!.palette).toBe(lead.palette);
+    // a teammate gets a look of its own, not its lead's
+    const teammate = store.get(5)!;
+    expect([teammate.palette, teammate.repeat]).not.toEqual([lead.palette, lead.repeat]);
     expect(answer.agentLooks).toHaveLength(3);
     expect(readConfig().directories[0].characters).toEqual([1]);
     expect(readConfig().hostDirectoryDefaults).toBeUndefined();
