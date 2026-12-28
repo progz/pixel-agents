@@ -2,6 +2,7 @@ import { isBrowserRuntime } from '../../runtime.js';
 import { SwitchRow } from '../rows.js';
 import type { SettingsPageProps } from '../settingsEnv.js';
 import {
+  changeConversationRooms,
   changeGhostHeadlessAgents,
   changeShowAreas,
   changeShowHostDirectories,
@@ -21,7 +22,13 @@ export interface GeneralEnv {
 /** General: which sessions and Directories the office shows, and its look. */
 export function GeneralPage({ env }: SettingsPageProps) {
   const { areasAvailable, runsTerminals } = env.general;
-  const { showAreas, watchAllSessions, ghostHeadlessAgents, showHostDirectories } = useSettings();
+  const {
+    showAreas,
+    watchAllSessions,
+    ghostHeadlessAgents,
+    showHostDirectories,
+    conversationRooms,
+  } = useSettings();
   return (
     <>
       <SwitchRow
@@ -51,6 +58,14 @@ export function GeneralPage({ env }: SettingsPageProps) {
         checked={showHostDirectories}
         onChange={() => changeShowHostDirectories(!showHostDirectories)}
       />
+      {conversationRooms !== null && (
+        <SwitchRow
+          name="A Room per Conversation"
+          description="Give each conversation its own room beside your office, which becomes the break room. Off removes the rooms."
+          checked={conversationRooms}
+          onChange={() => changeConversationRooms(!conversationRooms)}
+        />
+      )}
       {areasAvailable && (
         <SwitchRow
           name="Show Areas"

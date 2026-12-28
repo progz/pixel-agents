@@ -495,3 +495,19 @@ export const CLI_SIGN_IN_STATUS_TIMEOUT_MS = 10_000;
 export const CLI_SIGN_IN_TIMEOUT_MS = 15 * 60_000;
 /** The longest code a sign-in page hands back that is passed on to the CLI. */
 export const CLI_SIGN_IN_CODE_MAX_LENGTH = 1024;
+
+// ── Conversation rooms (server/src/rooms/) ───────────────────
+/** What was built so far, and which server runs the rooms (~/.pixel-agents/). */
+export const ROOMS_FILE_NAME = 'conversation-rooms.json';
+/** The layout as the user drew it, copied before the first room is built. */
+export const ROOMS_LAYOUT_BACKUP_NAME = 'layout.before-rooms.json';
+/** How long a closed conversation keeps its room, in case it comes back. */
+export const ROOM_RETIRE_DELAY_MS = 30_000;
+/** Agents that start together are counted together: the rooms wait this long
+ *  after the last of them, but never longer than the second. */
+export const ROOM_BATCH_MS = 500;
+export const ROOM_BATCH_MAX_MS = 1_500;
+/** How often the server running the rooms says it is alive, and another looks. */
+export const ROOM_OWNER_BEAT_MS = 10_000;
+/** Silent for this long, it is taken for gone. */
+export const ROOM_OWNER_STALE_MS = 35_000;

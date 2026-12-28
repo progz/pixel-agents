@@ -55,6 +55,8 @@ import type { EditorRenderState } from './editorOverlay.js';
 import { renderEditorOverlay } from './editorOverlay.js';
 import { renderMatrixEffect, renderMatrixSprite } from './matrixEffect.js';
 import { getPetSpriteData } from './petEntity.js';
+import { renderRoomLabels } from './roomLabels.js';
+import type { RoomLabel } from './roomsController.js';
 
 export type { EditorRenderState } from './editorOverlay.js';
 
@@ -600,6 +602,8 @@ export interface FrameInput {
   editor?: EditorRenderState;
   showAreas?: boolean;
   activeAreaLabel?: string | null;
+  /** The names over the conversations' rooms. */
+  roomLabels?: readonly RoomLabel[];
   /** The Buildout playing, if any (its dissolving removals). */
   buildout?: BuildoutRender | null;
 }
@@ -676,6 +680,10 @@ export function renderFrame(
   // Pet heart bubbles (canvas overlay pass)
   if (pets && pets.length > 0) {
     renderPetBubbles(ctx, pets, offsetX, offsetY, zoom);
+  }
+
+  if (frame.roomLabels?.length) {
+    renderRoomLabels(ctx, frame.roomLabels, offsetX, offsetY, zoom);
   }
 
   // Area labels (above bubbles + characters, below editor overlays)

@@ -50,6 +50,8 @@ export interface AdapterSettings {
   ghostHeadlessAgents: boolean;
   watchAllSessions: boolean;
   showAreas: boolean;
+  /** Whether each conversation gets a room of its own (standalone; rooms/conversationRooms.ts). */
+  conversationRooms: boolean;
   areaMappings: Record<string, string[]>;
   /** The Permission mode every launch and resume on this host runs in. An
    *  older config's `bypassPermissions` flag is read as skip (on) or the
@@ -77,6 +79,7 @@ export const ADAPTER_SETTING_KEYS = [
   'ghostHeadlessAgents',
   'watchAllSessions',
   'showAreas',
+  'conversationRooms',
   'areaMappings',
   'permissionMode',
   'showHostDirectories',
@@ -182,6 +185,7 @@ const DEFAULT_ADAPTER_SETTINGS: AdapterSettings = {
   ghostHeadlessAgents: false,
   watchAllSessions: false,
   showAreas: false,
+  conversationRooms: false,
   areaMappings: {},
   permissionMode: DEFAULT_PERMISSION_MODE,
   showHostDirectories: false,
@@ -370,6 +374,7 @@ function parseAdapterSettings(raw: unknown): AdapterSettings {
         : DEFAULT_ADAPTER_SETTINGS.watchAllSessions,
     showAreas:
       typeof obj.showAreas === 'boolean' ? obj.showAreas : DEFAULT_ADAPTER_SETTINGS.showAreas,
+    conversationRooms: obj.conversationRooms === true,
     areaMappings: parseAreaMappings(obj.areaMappings),
     permissionMode: permissionModeFrom(obj),
     showHostDirectories:

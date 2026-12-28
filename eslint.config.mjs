@@ -40,7 +40,11 @@ export default [
   },
   {
     // Wardrobe art data: the colour pickers' swatches.
-    files: ['adapters/vscode/constants.ts', 'core/src/characters/art/**'],
+    files: [
+      'adapters/vscode/constants.ts',
+      'core/src/characters/art/**',
+      'core/src/rooms/constants.ts',
+    ],
     rules: {
       'pixel-agents/no-inline-colors': 'off',
     },

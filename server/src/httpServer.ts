@@ -26,6 +26,7 @@ import type { ExternalAssets } from './externalAssets.js';
 import type { OfficeMcpFeature } from './mcp/composeOfficeMcp.js';
 import type { PcShellRegistry, PcShellView } from './pcShells.js';
 import { hookProviderById } from './providers/index.js';
+import { type ConversationRooms, forViewOnly } from './rooms/conversationRooms.js';
 import { printingFolders } from './terminal/terminalPaths.js';
 import { registerTerminalRoutes } from './terminal/terminalRoutes.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
@@ -86,6 +87,8 @@ export interface HttpServerOptions {
    *  messages, its part of the handshake and launches; each socket's
    *  editing-lock report is dropped when it closes. */
   officeMcp?: OfficeMcpFeature;
+  /** The conversation rooms (standalone only). */
+  rooms?: ConversationRooms;
 }
 
 /** Result of createHttpServer(). */
@@ -330,7 +333,7 @@ function registerWebSocketRoute(
     const onBroadcast = (message: Record<string, unknown>) => {
       // The operator's account usage is not for read-only viewers.
       if (!privileged && PRIVILEGED_BROADCAST_TYPES.has(String(message.type))) return;
-      safeSend(socket, message);
+      safeSend(socket, privileged ? message : forViewOnly(message));
     };
 
     store.on('agentAdded', onAgentAdded);
@@ -356,6 +359,7 @@ function registerWebSocketRoute(
           pcShells: options.pcShells,
           pcShellControl: options.pcShellControl,
           officeMcp: options.officeMcp,
+          rooms: options.rooms,
           client: socket,
         });
       } catch {
@@ -369,6 +373,7 @@ function registerWebSocketRoute(
       store.off('broadcast', onBroadcast);
       // A closed office no longer holds unsaved layout changes.
       options.officeMcp?.clientGone(socket);
+      options.rooms?.clientGone(socket);
     });
   });
 }

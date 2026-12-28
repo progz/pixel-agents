@@ -215,6 +215,7 @@ components:
         - $ref: '#/components/schemas/SaveAreaMappings'
         - $ref: '#/components/schemas/SaveCardOrder'
         - $ref: '#/components/schemas/SetShowAreas'
+        - $ref: '#/components/schemas/SetConversationRooms'
         - $ref: '#/components/schemas/SetDiscordInvite'
         - $ref: '#/components/schemas/SetPermissionMode'
         - $ref: '#/components/schemas/SetShowHostDirectories'
@@ -673,8 +674,8 @@ components:
         Office layout (tiles, furniture, colors). `null` when no layout file or
         bundled default exists. `wasReset` is true when the bundled default
         replaced an outdated user layout. `buildout` is set only on the
-        broadcast of a Pixel Office MCP agent's layout edit (never an undo, a
-        person's save, or the connect snapshot): offices open at the time play
+        broadcast of a Pixel Office MCP agent's layout edit or of a change to the
+        conversation rooms (never an undo, a person's save, or the connect snapshot): offices open at the time play
         the Buildout (CONTEXT.md) from it. `shift` is how far the change
         moved the grid's existing tiles (a resize growing or cutting the
         left/top edge: an agent's edit, or the undo of one), so characters
@@ -699,6 +700,62 @@ components:
           $ref: '#/components/schemas/LayoutBuildout'
         shift:
           $ref: '#/components/schemas/GridShift'
+        conversationRooms:
+          $ref: '#/components/schemas/ConversationRooms'
+
+    ConversationRooms:
+      description: |
+        Which room each open conversation has (standalone, the Conversation
+        rooms setting): what an office needs to seat its agents, since the
+        layout alone doesn't say whose room is whose. The whole truth each
+        time; a `layoutLoaded` without it changes nothing about it. Sent on
+        every connect, and whenever it changes (with the layout as it stands).
+      type: object
+      additionalProperties: false
+      required: [active, rooms]
+      properties:
+        active:
+          type: boolean
+          description: Whether this server runs the rooms now. False = agents are seated as usual.
+        meeting:
+          type: string
+          description: The meeting room's Area label.
+        rooms:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConversationRoom'
+        notice:
+          $ref: '#/components/schemas/ConversationRoomsNotice'
+
+    ConversationRoomsNotice:
+      description: >-
+        Something the user should know: `full` = no place is left for another
+        room; `closed` = the rooms can't be walked to from the office the user drew.
+      type: string
+      enum: [full, closed]
+
+    ConversationRoom:
+      type: object
+      additionalProperties: false
+      required: [agentId, name, canGrow]
+      properties:
+        agentId:
+          type: integer
+          description: The conversation's main agent.
+        area:
+          type: string
+          description: Its room's Area label. Absent = it has none, and works in the meeting room.
+        name:
+          type: string
+          description: The Directory, then the Nickname or a number.
+        title:
+          type: string
+          description: >-
+            The Directory, then the conversation's title, when it has one. A
+            title may quote the user's own words: privileged offices only.
+        canGrow:
+          type: boolean
+          description: Whether the room can still take a post. False sends whoever finds no seat to the meeting room.
 
     LayoutBuildout:
       description: |
@@ -713,6 +770,7 @@ components:
       properties:
         agentId:
           type: integer
+          description: 0 = the office itself (a conversation's room), so no character goes to build it.
         origin:
           $ref: '#/components/schemas/TilePosition'
 
@@ -1026,6 +1084,11 @@ components:
           type: boolean
         showAreas:
           type: boolean
+        conversationRooms:
+          type: boolean
+          description: >-
+            Whether each conversation gets a room of its own. Sent by hosts
+            that can do it (standalone).
         permissionMode:
           $ref: '#/components/schemas/PermissionMode'
         offeredPermissionModes:
@@ -3504,6 +3567,20 @@ components:
       properties:
         type:
           const: setShowAreas
+        enabled:
+          type: boolean
+
+    SetConversationRooms:
+      description: >-
+        Give each conversation a room of its own, or take the rooms away
+        (standalone). Answered by the `conversationRooms` of the
+        `layoutLoaded` that follows.
+      type: object
+      additionalProperties: false
+      required: [type, enabled]
+      properties:
+        type:
+          const: setConversationRooms
         enabled:
           type: boolean
 

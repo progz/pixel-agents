@@ -43,6 +43,8 @@ export interface OfficeSettings {
   ghostHeadlessAgents: boolean;
   /** Whether the Areas overlay shows outside the Areas edit tool. */
   showAreas: boolean;
+  /** Whether each conversation has a room of its own; null where the host has no such setting. */
+  conversationRooms: boolean | null;
   /** Whether the launch drawer lists the host's own Directories. */
   showHostDirectories: boolean;
   /** Where the host saves files sent to a terminal; null until a snapshot
@@ -60,6 +62,7 @@ const DEFAULTS: OfficeSettings = {
   watchAllSessions: false,
   ghostHeadlessAgents: false,
   showAreas: false,
+  conversationRooms: null,
   showHostDirectories: false,
   uploadDirectory: null,
 };
@@ -88,6 +91,7 @@ const SNAPSHOT_SWITCHES = [
   'watchAllSessions',
   'ghostHeadlessAgents',
   'showAreas',
+  'conversationRooms',
   'showHostDirectories',
 ] as const;
 

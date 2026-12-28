@@ -72,6 +72,7 @@ import { PcShellCloseDialog } from './pcShells/PcShellCloseDialog.js';
 import { PcShellRejectedModal } from './pcShells/PcShellRejectedModal.js';
 import { closePcShell } from './pcShells/pcShellStore.js';
 import { usePcShellPanels } from './pcShells/usePcShellPanels.js';
+import { RoomsNotice } from './rooms/RoomsNotice.js';
 import { isBrowserRuntime, isE2E, officeRunsTerminals } from './runtime.js';
 import { useHooksStatus } from './settings/hooksStatusStore.js';
 import { SettingsWindow } from './settings/SettingsWindow.js';
@@ -948,6 +949,7 @@ function App() {
       )}
 
       <ConnectionIndicator />
+      <RoomsNotice />
     </div>
   );
 
