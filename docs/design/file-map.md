@@ -338,7 +338,7 @@ webview-ui/                          React 19 + Canvas UI (depends only on core/
         visitsController.ts          VisitsController (os.visits): each character's errand stack (Character.errands) — the server Visit at the bottom, a local errand (MessageShow, BuildoutWork) pushed above; each kind an Errand (step), finishing one uncovers the one below (walked again), else back to the usual FSM; start/end/showMessage/sendBuilder/gistOf/stopOf/drop
         camera.ts                    The camera's maths, pure: zoomedPan (a zoom around a point), viewAllZoom / viewAllPan
         roomsController.ts           RoomsController (os.rooms): who sits where with a room per conversation, the rooms' names, the grid's growth for the camera
-        roomLabels.ts                renderRoomLabels: the names over the rooms (fitText)
+        roomLabels.ts                roomLabelDrawables: the names over the rooms, as pieces of the scene (labelBox, fitText)
         breakRoom.ts                 BreakRoom: agents with nothing to do go to the drawn office's sofas, and back
         buildoutPlayer.ts            BuildoutPlayer (os.buildout): the Buildout playing — plan, clock, frame, tile maps (start/stop/advance, layout(), tileMap(), render())
         blink.ts                     Each character's blink clock (startBlink/tickBlink, skewed random gaps, some doubles, fewer while working)

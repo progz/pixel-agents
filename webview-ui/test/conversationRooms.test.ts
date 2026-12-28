@@ -5,7 +5,12 @@ import assert from 'node:assert/strict';
 import { beforeAll, test } from 'vitest';
 
 import { MEETING_POSTS, MEETING_ROOM_LABEL } from '../../core/src/rooms/index.js';
-import { fitText } from '../src/office/engine/roomLabels.js';
+import {
+  fitText,
+  labelBox,
+  labelSize,
+  roomLabelDrawables,
+} from '../src/office/engine/roomLabels.js';
 import { dismissRoomsNotice, roomsNotice, takeRoomsNotice } from '../src/rooms/roomsNotice.js';
 import { loadOffice, RoomsOffice } from './helpers/roomsOffice.js';
 
@@ -369,6 +374,51 @@ test('the rooms are named, and their growth told once to the camera', () => {
     fitText('abcdefgh', 5, (t) => t.length),
     'abcd…',
   );
+});
+
+test("a room's label wears its Area's colour, above what hangs on its wall and no wider", () => {
+  const o = new RoomsOffice();
+  for (const id of [1, 2, 3]) o.open(id);
+  const { areas, furniture } = o.os.getLayout();
+  const labels = o.os.rooms.labels();
+  assert.equal(labels.length, 4);
+  assert.equal(o.os.rooms.labels(), labels, 'the same labels until something changes');
+  for (const label of labels) {
+    assert.equal(label.color, areas!.find((a) => a.label === label.text)!.color);
+    assert.equal(label.cols, label.text === MEETING ? 17 : 14);
+    const wide = { ...label, text: 'a very long title '.repeat(9) };
+    // What hangs on this wall: placed from the row above it.
+    const hung = furniture.filter(
+      (f) => f.row === label.row - 1 && f.col >= label.col && f.col < label.col + label.cols,
+    );
+    assert.ok(
+      hung.some((f) => f.type === 'CLOCK'),
+      label.text,
+    );
+    for (const zoom of [1, 2, 3, 4]) {
+      const s = 16 * zoom;
+      const measure = (t: string) => t.length * labelSize(zoom).font * 0.6;
+      const box = labelBox(wide, zoom, measure);
+      assert.ok(box.text.endsWith('…'));
+      assert.ok(box.x >= label.col * s && box.x + box.width <= (label.col + label.cols) * s);
+      assert.ok(box.y + box.height <= (label.row - 1) * s);
+      assert.equal(labelBox(label, zoom, measure).text, label.text);
+    }
+  }
+  const meeting = labels.find((l) => l.text === MEETING)!;
+  assert.ok(labels.every((l) => l === meeting || l.color !== meeting.color));
+});
+
+test('a label lies under whoever walks by, and over a wall that would cover it', () => {
+  const ctx = { save() {}, restore() {}, measureText: (t: string) => ({ width: t.length * 9 }) };
+  const label = { text: 'app 1', color: 'red', col: 0, row: 3, cols: 14 };
+  const zs = (above: 0 | 1) => {
+    const map = ([1, 1, above, 0] as const).map((tile) => Array<0 | 1>(14).fill(tile));
+    const c = ctx as unknown as CanvasRenderingContext2D;
+    return roomLabelDrawables(c, [label], map, 0, 0, 2).map((d) => d.zY);
+  };
+  assert.deepEqual(zs(1), [-Infinity], 'a corridor above: on its floor');
+  assert.deepEqual(zs(0), [-Infinity, 3 * 16], 'a room above: on its bottom wall too');
 });
 
 test('the notice shows once, until it is closed', () => {

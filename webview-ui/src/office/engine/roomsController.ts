@@ -20,6 +20,7 @@ import type { ConversationRoom, ConversationRooms } from '../../../../core/src/m
 import { MEETING_ROOM_ID, ROOM_UID_PREFIX } from '../../../../core/src/rooms/constants.js';
 import { postsFor } from '../../../../core/src/rooms/roomDrawing.js';
 import { postOf, uidPrefix } from '../../../../core/src/rooms/roomShape.js';
+import { AREA_LABEL_FALLBACK_COLOR } from '../../constants.js';
 import type { Character, OfficeLayout, Seat } from '../types.js';
 import { chooseSeatNear } from './seatPlacement.js';
 
@@ -41,9 +42,10 @@ export interface RoomsWorld {
   release(ch: Character): void;
 }
 
-/** A name over a room: its Area's box, in tiles. */
+/** A name over a room: its Area's colour, and the room's top wall, in tiles. */
 export interface RoomLabel {
   text: string;
+  color: string;
   col: number;
   row: number;
   cols: number;
@@ -314,6 +316,28 @@ export class RoomsController {
     return top < 0 ? null : { col: left, row: top, cols: right - left + 1 };
   }
 
+  /** A room's top wall, corners included: round the rows and columns its Area
+   *  fills, not those of a door (which belong to the Area too). */
+  private topWallOf(area: string): { col: number; row: number; cols: number } | null {
+    const { areaTiles, cols } = this.world.layout();
+    const perRow = new Map<number, number>();
+    const perCol = new Map<number, number>();
+    areaTiles?.forEach((label, i) => {
+      if (label !== area) return;
+      const row = Math.floor(i / cols);
+      perRow.set(row, (perRow.get(row) ?? 0) + 1);
+      perCol.set(i % cols, (perCol.get(i % cols) ?? 0) + 1);
+    });
+    if (perRow.size === 0) return null;
+    const filled = (counts: Map<number, number>) => {
+      const most = Math.max(...counts.values());
+      return [...counts].flatMap(([at, n]) => (n * 2 >= most ? [at] : []));
+    };
+    const across = filled(perCol);
+    const col = Math.min(...across) - 1;
+    return { col, row: Math.min(...filled(perRow)) - 1, cols: Math.max(...across) + 2 - col };
+  }
+
   /** Whether the office generated a piece (a room's desk, chair…), not the user. */
   isGenerated(uid: string): boolean {
     return uid.startsWith(ROOM_UID_PREFIX);
@@ -349,8 +373,9 @@ export class RoomsController {
       );
       if (facts.meeting !== undefined) named.push({ area: facts.meeting, text: facts.meeting });
       const labels = named.flatMap(({ area, text }) => {
-        const box = this.boxOf(area);
-        return box ? [{ text, ...box }] : [];
+        const wall = this.topWallOf(area);
+        const color = layout.areas?.find((a) => a.label === area)?.color;
+        return wall ? [{ text, color: color ?? AREA_LABEL_FALLBACK_COLOR, ...wall }] : [];
       });
       this.labelCache = { layout, facts, labels };
     }

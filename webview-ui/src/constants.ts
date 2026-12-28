@@ -215,10 +215,13 @@ export const AREA_ACTIVE_ALPHA_MULTIPLIER = 1.6;
 export const AREA_LABEL_FONT_SIZE_PX = 14;
 /** Minimum on-screen label size to keep labels legible at low zoom. */
 export const AREA_LABEL_MIN_FONT_SIZE_PX = 12;
-/** The name over a conversation's room: its size (pre-zoom), its least on screen, its
- *  colours, and the plate round it (a share of its size). */
-export const ROOM_LABEL_FONT_SIZE_PX = 8;
-export const ROOM_LABEL_MIN_FONT_SIZE_PX = 14;
+/** The name over a generated room: its size (pre-zoom), its least on screen, the
+ *  plate's colours and side padding (a share of its size), and the least width of each
+ *  of its two borders (the room's Area colour, then the outline; a sprite pixel each). */
+export const ROOM_LABEL_FONT_SIZE_PX = 10;
+export const ROOM_LABEL_MIN_FONT_SIZE_PX = 16;
+export const ROOM_LABEL_MIN_BORDER_PX = 2;
+export const ROOM_LABEL_OUTLINE_COLOR = '#000000';
 export const ROOM_LABEL_PLATE_COLOR = '#14141f';
 export const ROOM_LABEL_PADDING = 0.35;
 export const ROOM_LABEL_COLOR = '#ffffff';

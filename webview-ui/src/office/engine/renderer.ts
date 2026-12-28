@@ -55,7 +55,7 @@ import type { EditorRenderState } from './editorOverlay.js';
 import { renderEditorOverlay } from './editorOverlay.js';
 import { renderMatrixEffect, renderMatrixSprite } from './matrixEffect.js';
 import { getPetSpriteData } from './petEntity.js';
-import { renderRoomLabels } from './roomLabels.js';
+import { roomLabelDrawables } from './roomLabels.js';
 import type { RoomLabel } from './roomsController.js';
 
 export type { EditorRenderState } from './editorOverlay.js';
@@ -307,7 +307,8 @@ export function renderTileGrid(
   }
 }
 
-interface ZDrawable {
+/** One thing of the scene, drawn in the order of `zY`. */
+export interface ZDrawable {
   zY: number;
   draw: (ctx: CanvasRenderingContext2D) => void;
 }
@@ -323,6 +324,7 @@ export function renderScene(
   selection: Pick<SelectionRenderState, 'selectedAgentId' | 'hoveredAgentId' | 'hoveredPieceUid'>,
   pets: Pet[] = [],
   dissolving: DissolvingSprite[] = [],
+  extra: readonly ZDrawable[] = [],
 ): void {
   const { selectedAgentId, hoveredAgentId } = selection;
   const hoveredPieceUid = selection.hoveredPieceUid ?? null;
@@ -486,6 +488,8 @@ export function renderScene(
     });
   }
 
+  drawables.push(...extra);
+
   // Sort by Y (lower = in front = drawn later)
   drawables.sort((a, b) => a.zY - b.zY);
 
@@ -602,7 +606,7 @@ export interface FrameInput {
   editor?: EditorRenderState;
   showAreas?: boolean;
   activeAreaLabel?: string | null;
-  /** The names over the conversations' rooms. */
+  /** The names over the generated rooms. */
   roomLabels?: readonly RoomLabel[];
   /** The Buildout playing, if any (its dissolving removals). */
   buildout?: BuildoutRender | null;
@@ -674,16 +678,13 @@ export function renderFrame(
     selection ?? { selectedAgentId: null, hoveredAgentId: null },
     pets ?? [],
     buildout && buildout.dissolving.length > 0 ? buildoutSceneDissolves(buildout) : [],
+    roomLabelDrawables(ctx, frame.roomLabels ?? [], tileMap, offsetX, offsetY, zoom),
   );
 
   // Character speech bubbles render in ToolOverlay (DOM, above the labels).
   // Pet heart bubbles (canvas overlay pass)
   if (pets && pets.length > 0) {
     renderPetBubbles(ctx, pets, offsetX, offsetY, zoom);
-  }
-
-  if (frame.roomLabels?.length) {
-    renderRoomLabels(ctx, frame.roomLabels, offsetX, offsetY, zoom);
   }
 
   // Area labels (above bubbles + characters, below editor overlays)
