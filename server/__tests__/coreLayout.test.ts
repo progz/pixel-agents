@@ -154,12 +154,17 @@ describe('edits', () => {
     expect(turned.furniture.find((f) => f.uid === desk.uid)?.type).not.toBe('DESK_FRONT');
   });
 
-  it('toggles a PC on and off', () => {
-    const layout = placeNewFurniture(catalog, room(8, 8), 'PC_FRONT_OFF', 2, 2, null);
+  it.each([
+    ['PC_FRONT_OFF', 'PC_FRONT_ON_1'],
+    ['PC_BACK', 'PC_BACK_ON'],
+    ['PC_SIDE', 'PC_SIDE_ON'],
+    ['PC_SIDE:left', 'PC_SIDE_ON:left'],
+  ])('toggles a PC on and off: %s', (offType, onType) => {
+    const layout = placeNewFurniture(catalog, room(8, 8), offType, 2, 2, null);
     const uid = layout.furniture[0].uid;
     const on = toggleFurnitureState(catalog, layout, uid);
-    expect(on.furniture[0].type).toBe('PC_FRONT_ON_1');
-    expect(toggleFurnitureState(catalog, on, uid).furniture[0].type).toBe('PC_FRONT_OFF');
+    expect(on.furniture[0].type).toBe(onType);
+    expect(toggleFurnitureState(catalog, on, uid).furniture[0].type).toBe(offType);
   });
 
   it('erases a tile to VOID together with the furniture standing on it', () => {

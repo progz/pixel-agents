@@ -65,6 +65,12 @@ function shippedPcInteractive(): CatalogAsset['interactive'] {
 
 const OFF_SPRITE: SpriteData = [['off']];
 const ON_SPRITE: SpriteData = [['on']];
+/** What each type with "on" art shows. */
+const ON_SPRITES: Record<string, SpriteData> = {
+  PC_FRONT_ON_1: ON_SPRITE,
+  PC_BACK_ON: [['on, from behind']],
+  PC_SIDE_ON: [['on, from the side']],
+};
 
 beforeAll(() => {
   const pc = {
@@ -78,8 +84,13 @@ beforeAll(() => {
     asset('TABLE_FRONT', 'desks', 3, 4, { backgroundTiles: 1 }),
     asset('PC_FRONT_ON_1', 'electronics', 1, 2, { ...pc, orientation: 'front', state: 'on' }),
     asset('PC_FRONT_OFF', 'electronics', 1, 2, { ...pc, orientation: 'front', state: 'off' }),
-    asset('PC_BACK', 'electronics', 1, 2, { ...pc, orientation: 'back' }),
-    asset('PC_SIDE', 'electronics', 1, 2, { ...pc, orientation: 'side', mirrorSide: true }),
+    ...[
+      { id: 'PC_BACK', facing: { orientation: 'back' } },
+      { id: 'PC_SIDE', facing: { orientation: 'side', mirrorSide: true } },
+    ].flatMap(({ id, facing }) => [
+      asset(id, 'electronics', 1, 2, { ...pc, ...facing, state: 'off' }),
+      asset(`${id}_ON`, 'electronics', 1, 2, { ...pc, ...facing, state: 'on' }),
+    ]),
     asset('CUSHIONED_CHAIR_FRONT', 'chairs', 1, 1, { ...chair, orientation: 'front' }),
     asset('CUSHIONED_CHAIR_BACK', 'chairs', 1, 1, { ...chair, orientation: 'back' }),
     asset('CUSHIONED_CHAIR_SIDE', 'chairs', 1, 1, {
@@ -89,9 +100,7 @@ beforeAll(() => {
     }),
     asset('SOFA_FRONT', 'chairs', 2, 1, { groupId: 'SOFA', orientation: 'front' }),
   ];
-  const sprites = Object.fromEntries(
-    catalog.map((a) => [a.id, a.id === 'PC_FRONT_ON_1' ? ON_SPRITE : OFF_SPRITE]),
-  );
+  const sprites = Object.fromEntries(catalog.map((a) => [a.id, ON_SPRITES[a.id] ?? OFF_SPRITE]));
   assert.ok(buildDynamicCatalog({ catalog, sprites }));
 });
 
@@ -156,7 +165,7 @@ describe('pairWorkstations', () => {
 });
 
 describe('a PC turns on only while its own seat is worked at', () => {
-  // Only the front PC (pc-bottom) has an "on" sprite, so "anything lit" means it.
+  // Only the front PC (pc-bottom) shows this "on" sprite.
   const bottomPcOn = (office: OfficeState): boolean =>
     office.furniture.some((f) => f.sprite[0]?.[0] === ON_SPRITE[0][0]);
 
@@ -183,6 +192,26 @@ describe('a PC turns on only while its own seat is worked at', () => {
     assert.equal(bottomPcOn(office), true);
     office.setAgentActive(1, false);
     assert.equal(bottomPcOn(office), false);
+  });
+
+  test('a PC lights up whichever way it is turned, and it alone', () => {
+    const lit = (office: OfficeState) =>
+      office.furniture.flatMap((f) =>
+        Object.values(ON_SPRITES).includes(f.sprite) ? [[f.uid, f.sprite, !!f.mirrored]] : [],
+      );
+    for (const [chair, pc, type, mirrored] of [
+      ['chair-bottom', 'pc-bottom', 'PC_FRONT_ON_1', false],
+      ['chair-top', 'pc-top', 'PC_BACK_ON', false],
+      ['chair-left', 'pc-left', 'PC_SIDE_ON', false],
+      ['chair-right', 'pc-right', 'PC_SIDE_ON', true],
+    ] as const) {
+      const office = new OfficeState(layout(RED_ROOM));
+      office.addAgent(1, 0, 0, chair, true);
+      office.setAgentActive(1, true);
+      assert.deepEqual(lit(office), [[pc, ON_SPRITES[type], mirrored]], chair);
+      office.setAgentActive(1, false);
+      assert.deepEqual(lit(office), [], chair);
+    }
   });
 
   test('an active agent that is not sitting in its seat leaves the PC off', () => {

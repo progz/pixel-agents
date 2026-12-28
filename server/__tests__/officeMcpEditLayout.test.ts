@@ -88,6 +88,24 @@ describe('edit_layout and undo_layout_edit (composed server, seeded layout.json)
 
   // ── Furniture ───────────────────────────────────────────────
 
+  it('a PC seen from the side switches on and off mirrored, and turns while on', async () => {
+    const { client } = await agentClient();
+    await edit(client, [
+      { op: 'place_furniture', type: 'DESK_FRONT', col: 12, row: 18, uid: 'desk1' },
+      { op: 'place_furniture', type: 'PC_SIDE:left', col: 13, row: 18, uid: 'pc1' },
+    ]);
+    const type = () => item(onDisk(), 'pc1')!.type;
+    await edit(client, [{ op: 'toggle_furniture', uid: 'pc1', state: 'on' }]);
+    expect(type()).toBe('PC_SIDE_ON:left');
+    const turned = { back: 'PC_BACK_ON', right: 'PC_SIDE_ON', left: 'PC_SIDE_ON:left' };
+    for (const [orientation, on] of Object.entries(turned)) {
+      await edit(client, [{ op: 'rotate_furniture', uid: 'pc1', orientation }]);
+      expect(type()).toBe(on);
+    }
+    await edit(client, [{ op: 'toggle_furniture', uid: 'pc1', state: 'off' }]);
+    expect(type()).toBe('PC_SIDE:left');
+  });
+
   it('furniture: place (desk + PC on it + wall clock), move with riders, recolour, toggle, remove — saved and broadcast', async () => {
     const { client } = await agentClient();
     const before = h.received.length;

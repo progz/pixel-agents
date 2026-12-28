@@ -248,27 +248,29 @@ export function createFurnitureCatalog<E extends CatalogItem>(
     }
   }
 
-  // Phase 3: Build state groups (on ↔ off pairs within same groupId + orientation)
-  const stateMap = new Map<string, Map<string, string>>(); // "groupId|orientation" → (state → assetId)
-  for (const asset of assets) {
-    if (asset.groupId && asset.state) {
-      const key = `${asset.groupId}|${asset.orientation || ''}`;
-      let sm = stateMap.get(key);
-      if (!sm) {
-        sm = new Map();
-        stateMap.set(key, sm);
-      }
-      // For animation groups, use the first frame as the "on" representative
-      if (asset.animationGroup && asset.frame !== undefined && asset.frame > 0) continue;
-      sm.set(asset.state, asset.id);
+  // Phase 3: Build state groups (on ↔ off pairs within same groupId + orientation).
+  // A mirrored side asset has its states facing left too, on its ":left" type.
+  const stated: Array<{ id: string; key: string; state: string; laterFrame: boolean }> = [];
+  for (const { id, groupId, orientation, state, mirrorSide, animationGroup, frame } of assets) {
+    if (!groupId || !state) continue;
+    const laterFrame = !!animationGroup && frame !== undefined && frame > 0;
+    stated.push({ id, key: `${groupId}|${orientation || ''}`, state, laterFrame });
+    if (mirrorSide && orientation === 'side') {
+      stated.push({ id: `${id}:left`, key: `${groupId}|left`, state, laterFrame });
     }
   }
-  const stateVariants = new Map<string, ReadonlyMap<string, string>>();
-  for (const asset of assets) {
-    if (!asset.groupId || !asset.state) continue;
-    const sm = stateMap.get(`${asset.groupId}|${asset.orientation || ''}`);
-    if (sm) stateVariants.set(asset.id, sm);
+  const stateMap = new Map<string, Map<string, string>>(); // "groupId|orientation" → (state → type)
+  for (const { id, key, state, laterFrame } of stated) {
+    let sm = stateMap.get(key);
+    if (!sm) {
+      sm = new Map();
+      stateMap.set(key, sm);
+    }
+    // For animation groups, use the first frame as the "on" representative
+    if (!laterFrame) sm.set(state, id);
   }
+  const stateVariants = new Map<string, ReadonlyMap<string, string>>();
+  for (const { id, key } of stated) stateVariants.set(id, stateMap.get(key)!);
   for (const sm of stateMap.values()) {
     const onId = sm.get('on');
     const offId = sm.get('off');
@@ -335,7 +337,7 @@ export function createFurnitureCatalog<E extends CatalogItem>(
   // Track "on" variant IDs and animation frame IDs (non-first) to exclude from visible catalog
   const onStateIds = new Set<string>();
   for (const asset of assets) {
-    if (asset.state === 'on') onStateIds.add(asset.id);
+    if (asset.state === 'on') onStateIds.add(asset.id).add(`${asset.id}:left`);
   }
 
   // Visible catalog: exclude non-front variants and "on" state variants

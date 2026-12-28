@@ -77,25 +77,60 @@
       ]
     },
     {
-      "type": "asset",
-      "id": "PC_BACK",
-      "file": "PC_BACK.png",
-      "width": 16,
-      "height": 32,
-      "footprintW": 1,
-      "footprintH": 2,
-      "orientation": "back"
+      "type": "group",
+      "groupType": "state",
+      "orientation": "back",
+      "members": [
+        {
+          "type": "asset",
+          "id": "PC_BACK_ON",
+          "file": "PC_BACK_ON.png",
+          "width": 16,
+          "height": 32,
+          "footprintW": 1,
+          "footprintH": 2,
+          "state": "on"
+        },
+        {
+          "type": "asset",
+          "id": "PC_BACK",
+          "file": "PC_BACK.png",
+          "width": 16,
+          "height": 32,
+          "footprintW": 1,
+          "footprintH": 2,
+          "state": "off"
+        }
+      ]
     },
     {
-      "type": "asset",
-      "id": "PC_SIDE",
-      "file": "PC_SIDE.png",
-      "width": 16,
-      "height": 32,
-      "footprintW": 1,
-      "footprintH": 2,
+      "type": "group",
+      "groupType": "state",
       "orientation": "side",
-      "mirrorSide": true
+      "members": [
+        {
+          "type": "asset",
+          "id": "PC_SIDE_ON",
+          "file": "PC_SIDE_ON.png",
+          "width": 16,
+          "height": 32,
+          "footprintW": 1,
+          "footprintH": 2,
+          "mirrorSide": true,
+          "state": "on"
+        },
+        {
+          "type": "asset",
+          "id": "PC_SIDE",
+          "file": "PC_SIDE.png",
+          "width": 16,
+          "height": 32,
+          "footprintW": 1,
+          "footprintH": 2,
+          "mirrorSide": true,
+          "state": "off"
+        }
+      ]
     }
   ]
 }
