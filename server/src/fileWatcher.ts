@@ -48,6 +48,7 @@ import { clearContextUsage, seedContextUsage } from './contextUsage.js';
 import type { DismissalTracker } from './dismissalTracker.js';
 import { assignPaletteIfNeeded } from './paletteAssigner.js';
 import { pathsMatch } from './pathKey.js';
+import { directoryNameFromProjectDir, sessionDirectoryName } from './sessionDirectoryName.js';
 import type { SubagentWatch } from './subagentWatch.js';
 import { cancelPermissionTimer, cancelWaitingTimer, clearAgentActivity } from './timerManager.js';
 import { getHookProvider, processTranscriptLine } from './transcriptParser.js';
@@ -646,6 +647,20 @@ export function setDirectoryNameResolver(resolver: DirectoryNameResolver): void 
   directoryNameResolver = resolver;
 }
 
+/** The Directory name to restore an external agent with: an older save may hold
+ *  the end of its project dir's name (`site` for `client-site`), read again here. */
+export function restoredDirectoryName(
+  saved: Pick<AgentState, 'directoryName' | 'projectDir' | 'jsonlFile' | 'worktree'>,
+): string | undefined {
+  const { directoryName, projectDir, jsonlFile, worktree } = saved;
+  if (worktree || directoryName !== directoryNameFromProjectDir(projectDir)) return directoryName;
+  return (
+    directoryNameResolver?.({ projectDir }) ??
+    sessionDirectoryName({ projectDir, transcript: jsonlFile }) ??
+    directoryName
+  );
+}
+
 /**
  * Scan the provider's teammate transcripts for a given lead session.
  * Each teammate gets its own independent agent (positive ID) with file watching.
@@ -1084,7 +1099,8 @@ export function adoptExternalSessionFromHook(
     const projectDir = path.dirname(transcriptPath);
     const directoryName =
       directoryNameResolver?.({ cwd, projectDir }) ??
-      directoryNameFromProjectDir(path.basename(projectDir));
+      sessionDirectoryName({ cwd, projectDir, transcript: transcriptPath }) ??
+      directoryNameFromProjectDir(projectDir);
 
     adoptExternalSession(
       transcriptPath,
@@ -1117,9 +1133,7 @@ export function adoptExternalSessionFromHook(
     const id = nextAgentIdRef.current++;
     const located = worktreeAttribution(cwd, undefined);
     const directoryName =
-      located?.directoryName ??
-      directoryNameResolver?.({ cwd }) ??
-      (cwd ? path.basename(cwd) : undefined);
+      located?.directoryName ?? directoryNameResolver?.({ cwd }) ?? sessionDirectoryName({ cwd });
     const agent = createAgentState({
       id,
       sessionId,
@@ -1455,12 +1469,6 @@ export function scanExternalDir(
   }
 }
 
-/** Derive a readable Directory name from the Claude project dir hash. */
-function directoryNameFromProjectDir(dirName: string): string {
-  const parts = dirName.replace(/^-+/, '').split('-');
-  return parts[parts.length - 1] || dirName;
-}
-
 /** Scan every session root the active provider exposes for active sessions
  *  (global discovery — powers the "Watch All Sessions" toggle). */
 function scanGlobalProjectDirs(
@@ -1527,7 +1535,8 @@ function scanGlobalProjectDirs(
 
       const directoryName =
         directoryNameResolver?.({ projectDir: dirPath }) ??
-        directoryNameFromProjectDir(path.basename(dirPath));
+        sessionDirectoryName({ projectDir: dirPath, transcript: file }) ??
+        directoryNameFromProjectDir(dirPath);
       knownJsonlFiles.add(file);
       console.log(
         `[Pixel Agents] Watcher: detected global session ${path.basename(file)} (${directoryName})`,

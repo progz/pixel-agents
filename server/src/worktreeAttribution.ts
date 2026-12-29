@@ -74,6 +74,11 @@ export function listedDirectoryPath(directoryPath: string): string {
   return currentDirectories().find((d) => sameFolder(d.path, directoryPath))?.path ?? directoryPath;
 }
 
+/** The Directory that `folder` itself is, if any. */
+export function attributionDirectoryAt(folder: string): AttributionDirectory | undefined {
+  return currentDirectories().find((d) => sameFolder(d.path, folder));
+}
+
 /** The Directory and worktree an adopted session belongs to by location:
  *  its cwd when known, else its project dir. Null = no Directory's worktree. */
 export function worktreeAttribution(

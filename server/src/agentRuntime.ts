@@ -25,6 +25,7 @@ import {
   ensureProjectScan,
   isTrackedProjectDir,
   reassignAgentToFile,
+  restoredDirectoryName,
   scanForBackgroundAgentFiles,
   scanForTeammateFiles,
   setAgentMovedCallback,
@@ -568,6 +569,7 @@ export class AgentRuntime {
       }
 
       const agent = createAgentState({ ...restoredAgentInit(p), isExternal: true });
+      agent.directoryName = restoredDirectoryName(agent);
 
       assignPaletteIfNeeded(agent, this.store);
       this.store.set(p.id, agent);
