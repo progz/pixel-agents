@@ -20,7 +20,10 @@ import { type PieceFacts, pieceView } from '../../core/src/furniture/pieceRules.
 import {
   catalogEntry,
   createFurnitureCatalog,
+  orientationInGroup,
+  rotatedType,
   stateVariantOf,
+  toggledType,
 } from '../../core/src/layout/index.js';
 import { loadFurnitureAssets } from '../src/assetLoader.js';
 import { removeTempDir } from './helpers/removeTempDir.js';
@@ -289,17 +292,44 @@ describe('the PC as it ships', () => {
   });
 
   it('carries its block on every orientation, the mirrored one too', () => {
-    for (const type of ['PC_FRONT_OFF', 'PC_FRONT_ON_1', 'PC_BACK', 'PC_SIDE', 'PC_SIDE:left']) {
+    for (const type of ['PC_FRONT_OFF', 'PC_FRONT_ON_1', 'PC_BACK', 'PC_SIDE', 'PC_SIDE_ON:left']) {
       expect(catalogEntry(catalog, type)?.interactive, type).toEqual(pc);
     }
   });
 
-  it('has "on" art facing front only: the others show their usual sprite', () => {
-    expect(stateVariantOf(catalog, 'PC_FRONT_OFF', 'on')).toBe('PC_FRONT_ON_1');
-    expect(stateVariantOf(catalog, 'PC_FRONT_ON_1', 'on')).toBe('PC_FRONT_ON_1');
-    expect(stateVariantOf(catalog, 'PC_FRONT_ON_1', 'off')).toBe('PC_FRONT_OFF');
-    expect(stateVariantOf(catalog, 'PC_BACK', 'on')).toBeNull();
-    expect(stateVariantOf(catalog, 'PC_SIDE:left', 'on')).toBeNull();
+  it.each([
+    ['front', 'PC_FRONT_OFF', 'PC_FRONT_ON_1'],
+    ['back', 'PC_BACK', 'PC_BACK_ON'],
+    ['right', 'PC_SIDE', 'PC_SIDE_ON'],
+    ['left', 'PC_SIDE:left', 'PC_SIDE_ON:left'],
+  ])('facing %s, has its on and off art, and toggles between them', (orientation, off, on) => {
+    for (const type of [off, on]) {
+      expect(catalogEntry(catalog, type)).toBeDefined();
+      expect(stateVariantOf(catalog, type, 'on')).toBe(on);
+      expect(stateVariantOf(catalog, type, 'off')).toBe(off);
+      expect(orientationInGroup(catalog, type)).toBe(orientation);
+    }
+    expect(toggledType(catalog, off)).toBe(on);
+    expect(toggledType(catalog, on)).toBe(off);
+    expect(catalog.offToOn.get(off)).toBe(on);
+    expect(catalog.offToOn.has(on)).toBe(false);
+  });
+
+  it('turns on as it turns off, all the way round, and shows once in the palette', () => {
+    const round = (type: string) => {
+      const seen = [type];
+      for (let next = rotatedType(catalog, type, 'cw')!; next !== type;) {
+        seen.push(next);
+        next = rotatedType(catalog, next, 'cw')!;
+      }
+      return seen;
+    };
+    const off = ['PC_FRONT_OFF', 'PC_SIDE', 'PC_BACK', 'PC_SIDE:left'];
+    expect(round('PC_FRONT_OFF')).toEqual(off);
+    expect(round('PC_FRONT_ON_1')).toEqual(off.map((type) => toggledType(catalog, type)));
+    expect(catalog.visible.filter((e) => e.type.startsWith('PC_')).map((e) => e.type)).toEqual([
+      'PC_FRONT_OFF',
+    ]);
   });
 
   it("is read the same by the office's own manifest reader (the dev server's catalogue)", () => {

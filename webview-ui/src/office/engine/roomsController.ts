@@ -5,7 +5,8 @@
  *
  * A conversation is a main agent, its Teammates and the Sub-agents of them all.
  * Its members' seats, in order (`seatFor`):
- *   1. a free post of its room;
+ *   1. a free post of its room: the main agent's is the desk set apart, kept for
+ *      it even while it is away; the others fill the tables in order;
  *   2. none yet, standing in the room, while the room is being built or can
  *      still grow enough for everyone who waits;
  *   3. a post of the meeting room (its members side by side);
@@ -16,7 +17,10 @@
  */
 
 import type { ConversationRoom, ConversationRooms } from '../../../../core/src/messages.js';
-import { ROOM_POSTS_MAX, ROOM_UID_PREFIX } from '../../../../core/src/rooms/constants.js';
+import { MEETING_ROOM_ID, ROOM_UID_PREFIX } from '../../../../core/src/rooms/constants.js';
+import { postsFor } from '../../../../core/src/rooms/roomDrawing.js';
+import { postOf, uidPrefix } from '../../../../core/src/rooms/roomShape.js';
+import { AREA_LABEL_FALLBACK_COLOR } from '../../constants.js';
 import type { Character, OfficeLayout, Seat } from '../types.js';
 import { chooseSeatNear } from './seatPlacement.js';
 
@@ -38,9 +42,10 @@ export interface RoomsWorld {
   release(ch: Character): void;
 }
 
-/** A name over a room: its Area's box, in tiles. */
+/** A name over a room: its Area's colour, and the room's top wall, in tiles. */
 export interface RoomLabel {
   text: string;
+  color: string;
   col: number;
   row: number;
   cols: number;
@@ -50,6 +55,9 @@ const OFF: ConversationRooms = { active: false, rooms: [] };
 
 const isGone = (ch: Character): boolean => ch.matrixEffect === 'despawn';
 const isMain = (ch: Character): boolean => !ch.isSubagent && ch.leadAgentId === undefined;
+/** The seat of a conversation room's main agent. */
+const isMainPost = (seatId: string): boolean =>
+  postOf(seatId) === 0 && !seatId.startsWith(uidPrefix(MEETING_ROOM_ID));
 
 export class RoomsController {
   private readonly world: RoomsWorld;
@@ -122,8 +130,18 @@ export class RoomsController {
     return this.facts.rooms.find((r) => r.agentId === main);
   }
 
-  /** Whether a member may sit there: in its room, or in the meeting room
-   *  (a main agent only when it has no room). */
+  /** Whether the user may put a character there: anywhere but at the desk of a
+   *  conversation's main agent, its own aside. */
+  mayBePut(ch: Character, seatId: string): boolean {
+    if (!isMainPost(seatId)) return true;
+    const zone = this.world.seatZone(seatId);
+    const owner = this.facts.rooms.find((r) => r.area !== undefined && r.area === zone);
+    return owner === undefined || owner.agentId === ch.id;
+  }
+
+  /** Whether a member may sit there: in its room (at its main agent's desk only
+   *  if it is the one), or in the meeting room (a main agent only when it has no
+   *  room). */
   mayHold(ch: Character, seatId: string): boolean {
     return this.maySit(this.mainOf(ch), isMain(ch), seatId);
   }
@@ -132,7 +150,7 @@ export class RoomsController {
     const zone = this.world.seatZone(seatId);
     if (zone === null) return false;
     const area = this.roomOf(main)?.area;
-    if (zone === area) return true;
+    if (zone === area) return asMain || !isMainPost(seatId);
     return zone === this.facts.meeting && !(asMain && area !== undefined);
   }
 
@@ -158,31 +176,33 @@ export class RoomsController {
     if (!room) return null; // the server is about to say
     if (room.area !== undefined) {
       const inRoom = this.seatsIn(room.area);
-      const free = inRoom.filter((uid) => !world.seats().get(uid)!.assigned);
-      const shown = free.filter((uid) => world.isShown(uid));
-      const pick = this.choose(shown, this.anchorIn(main, room.area, inRoom), from);
+      // The main agent at its desk, the others at the tables. (No such desk in a
+      // room the user changed: any post does for it.)
+      const own = inRoom.filter((uid) => isMainPost(uid) === asMain);
+      const theirs = own.length > 0 ? own : inRoom;
+      const free = this.inOrder(theirs.filter((uid) => !world.seats().get(uid)!.assigned));
+      const ahead = this.waitingAhead(main, who.id);
+      const building = free.some((uid) => !world.isShown(uid));
+      // While posts are being built each waits for its own, not for the first to show.
+      const its = building ? free.slice(ahead, ahead + 1) : free;
+      const pick = its.find((uid) => world.isShown(uid) && this.canReach(uid, from));
       if (pick) return pick;
-      const coming =
-        free.length - shown.length + (room.canGrow ? ROOM_POSTS_MAX - inRoom.length : 0);
-      if (coming > this.waitingAhead(main, who.id)) return null;
-      if (asMain) {
-        const taken = this.takeFromOwnSubagent(main, room.area);
-        if (taken) return taken;
-      }
+      // The server gives a room a post for each member, and no more.
+      const members = this.members(main).length + (known ? 0 : 1);
+      const grows = room.canGrow ? Math.max(0, postsFor(members) - inRoom.length) : 0;
+      if ((building ? free.length : 0) + grows > ahead) return null;
     }
     return this.meetingSeat(main, from);
   }
 
-  /** The last Sub-agent of a main agent's own to sit in its room gives it up. */
-  private takeFromOwnSubagent(main: number, area: string): string | null {
-    const subs = this.members(main).filter(
-      (ch) => ch.isSubagent && ch.seatId && this.world.seatZone(ch.seatId) === area,
-    );
-    const sub = subs[subs.length - 1];
-    if (!sub) return null;
-    const { seatId } = sub;
-    this.world.release(sub);
-    return seatId;
+  /** Posts in the order they are given, so a table fills before the next. One
+   *  whose terminal the user has open, or with no PC, comes last. */
+  private inOrder(uids: string[]): string[] {
+    const rank = (uid: string): number => {
+      const { hasPc, panelInUse } = this.world.pcOf(uid);
+      return (panelInUse ? 2e6 : 0) + (hasPc ? 0 : 1e6) + (postOf(uid) ?? 1e5);
+    };
+    return [...uids].sort((a, b) => rank(a) - rank(b));
   }
 
   private meetingSeat(main: number, from?: Tile): string | null {
@@ -222,20 +242,15 @@ export class RoomsController {
       const { seatCol: col, seatRow: row } = seats.get(uid)!;
       return { uid, col, row, ...this.world.pcOf(uid), area: null };
     });
-    return chooseSeatNear(candidates, { ...anchor, area: null }, (uid) => {
-      if (!from) return true;
-      const seat = seats.get(uid)!;
-      const there = seat.seatCol === from.col && seat.seatRow === from.row;
-      return there || this.world.canWalk(from, seat);
-    });
+    return chooseSeatNear(candidates, { ...anchor, area: null }, (uid) => this.canReach(uid, from));
   }
 
-  /** What a room fills up from: its main agent's desk, else its first post. */
-  private anchorIn(main: number, area: string, inRoom: string[]): Tile {
-    const own = this.world.characters.get(main)?.seatId;
-    const seats = this.world.seats();
-    const seat = seats.get(own && this.world.seatZone(own) === area ? own : (inRoom[0] ?? ''));
-    return seat ? { col: seat.seatCol, row: seat.seatRow } : { col: 0, row: 0 };
+  /** Whether a seat can be walked to (`from` none: it appears there). */
+  private canReach(uid: string, from?: Tile): boolean {
+    if (!from) return true;
+    const seat = this.world.seats().get(uid)!;
+    const there = seat.seatCol === from.col && seat.seatRow === from.row;
+    return there || this.world.canWalk(from, seat);
   }
 
   /** The characters of a conversation, in the order they came. */
@@ -245,12 +260,14 @@ export class RoomsController {
     );
   }
 
-  /** Members with no seat who came before `id`. */
+  /** Members with no seat who came before `id`: none for the main agent, whose
+   *  desk no one else waits for. */
   private waitingAhead(main: number, id: number): number {
+    if (id === main) return 0;
     let ahead = 0;
     for (const ch of this.members(main)) {
       if (ch.id === id) break;
-      if (!ch.seatId) ahead++;
+      if (!ch.seatId && ch.id !== main) ahead++;
     }
     return ahead;
   }
@@ -299,6 +316,28 @@ export class RoomsController {
     return top < 0 ? null : { col: left, row: top, cols: right - left + 1 };
   }
 
+  /** A room's top wall, corners included: round the rows and columns its Area
+   *  fills, not those of a door (which belong to the Area too). */
+  private topWallOf(area: string): { col: number; row: number; cols: number } | null {
+    const { areaTiles, cols } = this.world.layout();
+    const perRow = new Map<number, number>();
+    const perCol = new Map<number, number>();
+    areaTiles?.forEach((label, i) => {
+      if (label !== area) return;
+      const row = Math.floor(i / cols);
+      perRow.set(row, (perRow.get(row) ?? 0) + 1);
+      perCol.set(i % cols, (perCol.get(i % cols) ?? 0) + 1);
+    });
+    if (perRow.size === 0) return null;
+    const filled = (counts: Map<number, number>) => {
+      const most = Math.max(...counts.values());
+      return [...counts].flatMap(([at, n]) => (n * 2 >= most ? [at] : []));
+    };
+    const across = filled(perCol);
+    const col = Math.min(...across) - 1;
+    return { col, row: Math.min(...filled(perRow)) - 1, cols: Math.max(...across) + 2 - col };
+  }
+
   /** Whether the office generated a piece (a room's desk, chair…), not the user. */
   isGenerated(uid: string): boolean {
     return uid.startsWith(ROOM_UID_PREFIX);
@@ -334,8 +373,9 @@ export class RoomsController {
       );
       if (facts.meeting !== undefined) named.push({ area: facts.meeting, text: facts.meeting });
       const labels = named.flatMap(({ area, text }) => {
-        const box = this.boxOf(area);
-        return box ? [{ text, ...box }] : [];
+        const wall = this.topWallOf(area);
+        const color = layout.areas?.find((a) => a.label === area)?.color;
+        return wall ? [{ text, color: color ?? AREA_LABEL_FALLBACK_COLOR, ...wall }] : [];
       });
       this.labelCache = { layout, facts, labels };
     }

@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import type { AgentLabelSetting } from '../../../core/src/agentLabelSetting.js';
 import type { SoundSetting } from '../../../core/src/messages.js';
 import type { PermissionMode } from '../../../core/src/permissionMode.js';
+import { expectFirstView } from '../rooms/firstView.js';
 import { transport } from '../transport/index.js';
 import {
   type OfficeSettings,
@@ -77,5 +78,6 @@ export function changeShowHostDirectories(enabled: boolean): void {
 /** A room per conversation (standalone): the server builds or removes them. */
 export function changeConversationRooms(enabled: boolean): void {
   setOwnSettings({ conversationRooms: enabled });
+  expectFirstView(enabled);
   transport.send({ type: 'setConversationRooms', enabled });
 }

@@ -7,6 +7,8 @@ import { dismissRoomsNotice, roomsNotice, subscribeRoomsNotice } from './roomsNo
 const TEXTS: Record<ConversationRoomsNotice, string> = {
   full: 'No space left for another room: new conversations work in the meeting room.',
   closed: 'The rooms cannot be reached: leave an opening in the outer wall of your office.',
+  otherDesign:
+    'These rooms were built by an older version, so no new ones are added. Erase them and their corridors in the Layout editor, then save: new rooms will be built.',
 };
 
 /** One quiet line at the top of the office when a conversation has no room. */

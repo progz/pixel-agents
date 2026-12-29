@@ -360,7 +360,7 @@ export interface ConversationRoom {
   canGrow: boolean;
 }
 
-export type ConversationRoomsNotice = 'full' | 'closed';
+export type ConversationRoomsNotice = 'full' | 'closed' | 'otherDesign';
 
 export interface AgentLayoutEditStatus {
   type: 'agentLayoutEditStatus';

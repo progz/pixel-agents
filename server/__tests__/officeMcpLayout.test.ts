@@ -232,6 +232,12 @@ describe('get_layout and list_catalog (composed server, seeded layout.json)', ()
         on_type: 'PC_FRONT_ON_1',
       }),
     );
+    expect(pc.orientations.map((o: Json) => [o.orientation, o.type, o.on_type])).toEqual([
+      ['front', 'PC_FRONT_OFF', 'PC_FRONT_ON_1'],
+      ['right', 'PC_SIDE', 'PC_SIDE_ON'],
+      ['back', 'PC_BACK', 'PC_BACK_ON'],
+      ['left', 'PC_SIDE:left', 'PC_SIDE_ON:left'],
+    ]);
     const clock = (catalog.furniture as Json[]).find((f) => f.type === 'CLOCK')!;
     expect(clock).toMatchObject({ can_place_on_walls: true, category: 'wall' });
 
@@ -245,7 +251,8 @@ describe('get_layout and list_catalog (composed server, seeded layout.json)', ()
           width: entries.get(id)!.footprintW,
           height: entries.get(id)!.footprintH,
         });
-        if (variant.on_type) expect(entries.get(variant.on_type)?.state).toBe('on');
+        const onId = variant.on_type?.replace(/:left$/, '');
+        if (onId) expect(entries.get(onId)?.state).toBe('on');
       }
     }
 

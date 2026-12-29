@@ -2,8 +2,7 @@
  * The agent label preview's workstation, read through the office's own rules
  * from the bundled furniture: a seat the office pairs with the PC, facing
  * out, with the desk and the PC drawn in front of the character and below
- * its head; the PC on only where its art has an "on" state in that
- * orientation; and no workstation at all where the catalogue lacks a piece.
+ * its head; the PC on while the sample works; and no workstation at all where the catalogue lacks a piece.
  */
 
 import assert from 'node:assert/strict';
@@ -60,12 +59,16 @@ describe('labelPreviewScene', () => {
     for (const piece of [desk, pc]) assert.ok(piece.y > head + TILE_SIZE);
   });
 
-  test('working, the PC shows its "on" art only where it has one in that orientation', () => {
-    const working = labelPreviewScene(true, 0);
-    const pc = working?.furniture.find((f) => f.uid === 'preview-pc');
-    assert.ok(pc);
-    // The bundled PC has "on" art only facing front: its back stays as it is.
-    assert.equal(pc.sprite, getCatalogEntry(LABEL_PREVIEW_PC_TYPE)?.sprite);
+  test('working, the PC shows its "on" art where it has one in that orientation', () => {
+    const pcSprite = (working: boolean) =>
+      labelPreviewScene(working, 0)?.furniture.find((f) => f.uid === 'preview-pc')?.sprite;
+    const off = getCatalogEntry(LABEL_PREVIEW_PC_TYPE)?.sprite;
+    assert.ok(off);
+    assert.equal(pcSprite(true), getCatalogEntry(`${LABEL_PREVIEW_PC_TYPE}_ON`)?.sprite);
+    assert.equal(pcSprite(false), off);
+    // Without that art it stays as it is.
+    loadBundledCatalog((id) => id === `${LABEL_PREVIEW_PC_TYPE}_ON`);
+    assert.equal(pcSprite(true), getCatalogEntry(LABEL_PREVIEW_PC_TYPE)?.sprite);
   });
 
   test('without one of its pieces (assets not loaded, an external set without them) there is no workstation', () => {

@@ -5,7 +5,8 @@
  * A main corridor runs under the drawn office. Below it: the meeting room, then
  * pairs of room columns on either side of a corridor going down. Above it,
  * right of the drawn office: the same, going up. Each slot keeps the height of
- * a room grown to its most; its two halves can each hold one that never grows.
+ * a room grown to its most. Once all are given, rooms that never need more floor
+ * go wherever one still fits (`tightSlots`).
  */
 
 import { catalogEntry, type FurnitureCatalog } from '../layout/catalog.js';
@@ -18,7 +19,7 @@ import {
   MEETING_POSTS,
   MEETING_ROOM_ID,
   ROOM_POSTS_MAX,
-  ROOM_POSTS_START,
+  ROOM_POSTS_SMALL,
 } from './constants.js';
 import { type RoomDoor, roomSize, tileAt } from './roomShape.js';
 
@@ -40,12 +41,12 @@ export interface Slot {
   door: RoomDoor;
   /** The corridor column (its first) the door opens on. */
   corridorCol: number;
-  /** Tall enough for a room grown to its most, else only for a new one. */
+  /** Tall enough for a room grown to its most, else only for a small one. */
   full: boolean;
 }
 
 const ROOM = roomSize('', ROOM_POSTS_MAX);
-const HALF_ROWS = roomSize('', ROOM_POSTS_START).rows;
+const SMALL_ROWS = roomSize('', ROOM_POSTS_SMALL).rows;
 const MEETING = roomSize(MEETING_ROOM_ID, MEETING_POSTS);
 /** From one going-down corridor to the next: it, and the two rooms between. */
 const PITCH = CORRIDOR_WIDTH + 2 * ROOM.cols;
@@ -168,7 +169,7 @@ export function roomSlots(site: RoomSite): Slot[] {
   const below = site.mainRow + CORRIDOR_WIDTH;
   const stackDown = (col: number, door: RoomDoor, corridorCol: number, top: number) => {
     if (!fits(col)) return;
-    for (let row = top; row + HALF_ROWS <= MAX_ROWS; row += ROOM.rows) {
+    for (let row = top; row + SMALL_ROWS <= MAX_ROWS; row += ROOM.rows) {
       const full = row + ROOM.rows <= MAX_ROWS;
       const rank = row === below ? 0 : 2 * Math.ceil((row - below) / ROOM.rows);
       slots.push({ col, row, door, corridorCol, full, rank });
@@ -187,7 +188,7 @@ export function roomSlots(site: RoomSite): Slot[] {
     for (; row >= 0; row -= ROOM.rows, rank += 2) {
       slots.push({ col, row, door, corridorCol, full: true, rank });
     }
-    row += ROOM.rows - HALF_ROWS;
+    row += ROOM.rows - SMALL_ROWS;
     if (row >= 0) slots.push({ col, row, door, corridorCol, full: false, rank });
   };
   for (let at = site.bandCol + ROOM.cols; at + CORRIDOR_WIDTH <= MAX_COLS; at += PITCH) {
@@ -197,6 +198,22 @@ export function roomSlots(site: RoomSite): Slot[] {
 
   slots.sort((a, b) => a.rank - b.rank || a.row - b.row || a.col - b.col);
   return slots.map(({ rank: _rank, ...slot }) => slot);
+}
+
+/** Where a small room may still go once no whole slot is left: the short slots,
+ *  which keep no one from growing, then either end of a whole one, those given
+ *  last first (the room above gives up its growth). */
+export function tightSlots(site: RoomSite): Slot[] {
+  const slots = roomSlots(site);
+  const ends = slots
+    .filter((s) => s.full)
+    .reverse()
+    .flatMap((s) => {
+      const low = s.row + SMALL_ROWS;
+      const limit = s.row < site.mainRow ? site.mainRow : MAX_ROWS;
+      return low + SMALL_ROWS <= limit ? [s, { ...s, row: low }] : [s];
+    });
+  return [...slots.filter((s) => !s.full), ...ends.map((s) => ({ ...s, full: false }))];
 }
 
 /** The corridor column a room's door opens on. */
@@ -231,9 +248,9 @@ export function corridorTiles(
 
 /** Every tile a corridor could ever stand on: where one left behind is looked for. */
 export function anyCorridorTiles(site: RoomSite): TilePos[] {
-  const rooms = roomSlots(site).map((s) => ({
-    ...s,
-    rows: s.full ? ROOM.rows : HALF_ROWS,
-  }));
+  const rooms = [
+    ...roomSlots(site).map((s) => ({ ...s, rows: s.full ? ROOM.rows : SMALL_ROWS })),
+    ...tightSlots(site).map((s) => ({ ...s, rows: SMALL_ROWS })),
+  ];
   return corridorTiles(site, rooms);
 }

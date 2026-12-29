@@ -2,16 +2,21 @@
 
 import { type ColorValue, TileType } from '../layout/types.js';
 
-/** Posts (a desk, a PC, a chair) a conversation's room opens with. */
-export const ROOM_POSTS_START = 6;
-/** Posts a conversation's room may grow to, its main agent's included. */
-export const ROOM_POSTS_MAX = 15;
-/** Posts in the meeting room. */
-export const MEETING_POSTS = 10;
+/** Which drawing of the rooms this is (roomDrawing.ts). Raise it whenever what a
+ *  room is made of changes: rooms of another one can't be told from edited ones. */
+export const ROOM_DESIGN = 2;
 
-/** Posts side by side in one row of a conversation's room, and of the meeting room. */
-export const ROOM_POSTS_PER_ROW = 3;
-export const MEETING_POSTS_PER_ROW = 5;
+/** The sizes a conversation's room may have, in posts (a chair and its PC): the
+ *  main agent's desk and one table of four, then a table more each time. */
+export const ROOM_POSTS_STEPS = [5, 9, 13, 15] as const;
+/** Posts it opens with. */
+export const ROOM_POSTS_START = ROOM_POSTS_STEPS[0];
+/** Posts it may have before it needs more floor. */
+export const ROOM_POSTS_SMALL = 9;
+/** Posts it may grow to, its main agent's included. */
+export const ROOM_POSTS_MAX = 15;
+/** Posts round the meeting room's one table. */
+export const MEETING_POSTS = 12;
 
 /** Corridor width, in tiles. */
 export const CORRIDOR_WIDTH = 2;
@@ -21,12 +26,9 @@ export const ROOM_UID_PREFIX = 'room-';
 export const MEETING_ROOM_ID = 'meeting';
 export const MEETING_ROOM_LABEL = 'Meeting room';
 
-/** The furniture a post and a room are made of. */
-export const POST_DESK = 'DESK_FRONT';
-export const POST_PC = 'PC_FRONT_OFF';
-export const POST_CHAIR = 'CUSHIONED_BENCH';
-export const ROOM_SHELF = 'BOOKSHELF';
-export const MEETING_BOARD = 'WHITEBOARD';
+/** The main agent's desk and seat, and the rug under them: the same in every room. */
+export const MAIN_DESK_COLOR: ColorValue = { h: 350, s: 45, b: -18, c: 10, colorize: true };
+export const MAIN_RUG_COLOR: ColorValue = { h: 350, s: 40, b: -10, c: 0, colorize: true };
 
 export const ROOM_FLOOR = TileType.FLOOR_7;
 export const CORRIDOR_FLOOR = TileType.FLOOR_1;

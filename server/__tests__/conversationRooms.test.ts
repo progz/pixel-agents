@@ -151,14 +151,14 @@ describe('conversation rooms on the server', () => {
     expect(facts().rooms[0]).toMatchObject({ agentId: 1, area: 'app 1', canGrow: true });
   });
 
-  it('seats five Sub-agents without a change, eight with one', () => {
+  it('seats four Sub-agents without a change, eight with one', () => {
     rooms.setEnabled(true);
     addAgent(1);
     sent.length = 0;
-    spawn(1, ...names(5));
+    spawn(1, ...names(4));
     settle();
     expect(written()).toHaveLength(0);
-    spawn(1, ...names(3, 5));
+    spawn(1, ...names(4, 4));
     settle();
     expect(written()).toHaveLength(1);
     expect(posts('app 1')).toBe(9);
@@ -184,7 +184,7 @@ describe('conversation rooms on the server', () => {
     for (let id = 2; id <= 8; id++) addAgent(id, { leadAgentId: 1 });
     settle();
     expect(facts().rooms.map((r) => r.agentId)).toEqual([1]);
-    expect(posts('app 1')).toBe(8);
+    expect(posts('app 1')).toBe(9);
     // One adopted as an agent of its own, then found to be a Teammate.
     addAgent(9);
     expect(facts().rooms).toHaveLength(2);
@@ -280,9 +280,43 @@ describe('conversation rooms on the server', () => {
     expect(areas()).toContain('app 1');
   });
 
+  it('touches nothing while rooms of another drawing stand, and says so once', () => {
+    rooms.setEnabled(true);
+    addAgent(1);
+    rooms.dispose();
+    const file = path.join(home(), 'conversation-rooms.json');
+    const record = JSON.parse(fs.readFileSync(file, 'utf-8')) as { state: { design?: number } };
+    delete record.state.design; // an older build's
+    fs.writeFileSync(file, JSON.stringify(record));
+    const before = readLayoutFromFile();
+
+    boot();
+    addAgent(1);
+    addAgent(2);
+    spawn(1, ...names(8));
+    settle();
+    expect(readLayoutFromFile()).toEqual(before);
+    expect(facts()).toEqual({ active: false, rooms: [], notice: 'otherDesign' });
+    expect(layouts()).toHaveLength(1);
+    // Nor when it is turned off, and on again.
+    rooms.setEnabled(false);
+    expect(facts().notice).toBeUndefined();
+    rooms.setEnabled(true);
+    expect(facts().notice).toBe('otherDesign');
+    expect(readLayoutFromFile()).toEqual(before);
+
+    // Erased by the user: the rooms are built anew.
+    writeLayoutToFile(DRAWN);
+    rooms.layoutSaved();
+    settle();
+    expect(facts()).toMatchObject({ active: true, rooms: [{ area: 'app 1' }, { area: 'app 2' }] });
+    expect(facts().notice).toBeUndefined();
+    expect(posts('app 1')).toBe(9);
+  });
+
   it('tells the user when no place is left', () => {
     rooms.setEnabled(true);
-    for (let id = 1; id <= 22; id++) addAgent(id);
+    for (let id = 1; id <= 14; id++) addAgent(id);
     expect(facts().notice).toBe('full');
     expect(facts().rooms.filter((r) => r.area === undefined)).toHaveLength(1);
   });

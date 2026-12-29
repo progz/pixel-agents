@@ -730,9 +730,11 @@ components:
     ConversationRoomsNotice:
       description: >-
         Something the user should know: `full` = no place is left for another
-        room; `closed` = the rooms can't be walked to from the office the user drew.
+        room; `closed` = the rooms can't be walked to from the office the user drew;
+        `otherDesign` = rooms another version built stand in the layout, and none
+        is built until the user has erased them.
       type: string
-      enum: [full, closed]
+      enum: [full, closed, otherDesign]
 
     ConversationRoom:
       type: object

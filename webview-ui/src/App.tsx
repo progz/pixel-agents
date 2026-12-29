@@ -711,6 +711,7 @@ function App() {
             <ZoomControls
               zoom={editor.zoom}
               onZoomChange={editor.handleZoomChange}
+              onViewAll={() => officeState.requestViewAll()}
               sidebar={hasSidebar ? { open: sidebar.open, onToggle: sidebar.toggle } : undefined}
             />
           )}

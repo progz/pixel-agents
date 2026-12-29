@@ -17,6 +17,7 @@ import { transport } from '../../transport/index.js';
 import { furnitureAt } from '../editor/editorActions.js';
 import { buildEditorRenderState } from '../editor/editorRenderState.js';
 import type { EditorState, SelectionButton } from '../editor/editorState.js';
+import { viewAllPan, viewAllZoom, zoomedPan } from '../engine/camera.js';
 import { startGameLoop } from '../engine/gameLoop.js';
 import type { OfficeState } from '../engine/officeState.js';
 import type { EditorRenderState, SelectionRenderState } from '../engine/renderer.js';
@@ -109,7 +110,7 @@ export function OfficeCanvas({
   const offsetRef = useRef({ x: 0, y: 0 });
   // Middle-mouse pan state (imperative, no re-renders)
   const isPanningRef = useRef(false);
-  const panStartRef = useRef({ mouseX: 0, mouseY: 0, panX: 0, panY: 0 });
+  const panStartRef = useRef({ mouseX: 0, mouseY: 0 });
   // Delete/rotate button bounds (updated each frame by renderer)
   const deleteButtonBoundsRef = useRef<ButtonBounds | null>(null);
   const rotateButtonBoundsRef = useRef<ButtonBounds | null>(null);
@@ -117,6 +118,10 @@ export function OfficeCanvas({
   const isEraseDraggingRef = useRef(false);
   // Zoom scroll accumulator for trackpad pinch sensitivity
   const zoomAccumulatorRef = useRef(0);
+  // What the zoom about to change is for: around a point (client coords), or to
+  // show the whole office. Unset (the buttons): around the centre.
+  const zoomIntentRef = useRef<{ clientX: number; clientY: number } | 'all' | null>(null);
+  const drawnZoomRef = useRef(zoom);
   // While the Intro's greeter stands, the furniture opens nothing (its labels
   // still show): the Intro is not to be left for a terminal half-way.
   const piecesReadOnly = useCallback(
@@ -143,6 +148,14 @@ export function OfficeCanvas({
     [officeState, zoom],
   );
 
+  const zoomAt = useCallback(
+    (newZoom: number, clientX: number, clientY: number) => {
+      zoomIntentRef.current = { clientX, clientY };
+      onZoomChange(newZoom);
+    },
+    [onZoomChange],
+  );
+
   // Resize canvas backing store to device pixels (no DPR transform on ctx)
   const resizeCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -162,6 +175,30 @@ export function OfficeCanvas({
     if (!canvas) return;
 
     resizeCanvas();
+
+    // The pan goes with the zoom, as its first frame is drawn. A followed
+    // character is centred, so it stays the point the view zooms around.
+    if (drawnZoomRef.current !== zoom) {
+      const intent = zoomIntentRef.current;
+      zoomIntentRef.current = null;
+      if (intent === 'all') {
+        panRef.current = viewAllPan(officeState.getLayout(), zoom);
+      } else {
+        const following = officeState.cameraTarget ?? officeState.greeterCameraTarget;
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const at =
+          intent && !following
+            ? {
+                x: (intent.clientX - rect.left) * dpr - canvas.width / 2,
+                y: (intent.clientY - rect.top) * dpr - canvas.height / 2,
+              }
+            : undefined;
+        const pan = zoomedPan(panRef.current, drawnZoomRef.current, zoom, at);
+        panRef.current = clampPan(pan.x, pan.y);
+      }
+      drawnZoomRef.current = zoom;
+    }
 
     const loop = startGameLoop(canvas, {
       update: (dt) => {
@@ -184,6 +221,16 @@ export function OfficeCanvas({
             x: panRef.current.x + (growth.cols * TILE_SIZE * zoom) / 2,
             y: panRef.current.y + (growth.rows * TILE_SIZE * zoom) / 2,
           };
+        }
+
+        if (officeState.takeViewAll()) {
+          const layout = officeState.getLayout();
+          const fit = viewAllZoom(layout, w, h);
+          if (fit === zoom) panRef.current = viewAllPan(layout, zoom);
+          else {
+            zoomIntentRef.current = 'all';
+            onZoomChange(fit);
+          }
         }
 
         // Camera: smoothly center on the followed agent, or — while the greeter
@@ -287,6 +334,8 @@ export function OfficeCanvas({
     editorState,
     _editorTick,
     zoom,
+    onZoomChange,
+    clampPan,
     panRef,
     showAreas,
     activeAreaLabel,
@@ -354,7 +403,9 @@ export function OfficeCanvas({
         const dpr = window.devicePixelRatio || 1;
         const dx = (e.clientX - panStartRef.current.mouseX) * dpr;
         const dy = (e.clientY - panStartRef.current.mouseY) * dpr;
-        panRef.current = clampPan(panStartRef.current.panX + dx, panStartRef.current.panY + dy);
+        // By steps from where the pan is: a zoom moves it too.
+        panRef.current = clampPan(panRef.current.x + dx, panRef.current.y + dy);
+        panStartRef.current = { mouseX: e.clientX, mouseY: e.clientY };
         return;
       }
 
@@ -521,8 +572,6 @@ export function OfficeCanvas({
         panStartRef.current = {
           mouseX: e.clientX,
           mouseY: e.clientY,
-          panX: panRef.current.x,
-          panY: panRef.current.y,
         };
         const canvas = canvasRef.current;
         if (canvas) canvas.style.cursor = 'grabbing';
@@ -616,7 +665,6 @@ export function OfficeCanvas({
       onEditorEraseAction,
       onEditorSelectionChange,
       selectionButtonAt,
-      panRef,
     ],
   );
 
@@ -727,6 +775,7 @@ export function OfficeCanvas({
           officeState.sendToSeat(id);
         } else if (!seat.assigned) {
           officeState.reassignSeat(id, seatId);
+          if (ch.seatId !== seatId) return false; // kept for a room's main agent
           transport.send({ type: 'saveAgentSeats', seats: officeState.getPersistableSeats() });
         } else {
           return false;
@@ -922,7 +971,7 @@ export function OfficeCanvas({
           zoomAccumulatorRef.current = 0;
           const newZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, zoom + delta));
           if (newZoom !== zoom) {
-            onZoomChange(newZoom);
+            zoomAt(newZoom, e.clientX, e.clientY);
           }
         }
       } else {
@@ -935,7 +984,7 @@ export function OfficeCanvas({
         );
       }
     },
-    [zoom, onZoomChange, officeState, panRef, clampPan],
+    [zoom, zoomAt, officeState, panRef, clampPan],
   );
 
   // Attach wheel listener with { passive: false } so preventDefault() works.
@@ -952,7 +1001,7 @@ export function OfficeCanvas({
     canvasRef,
     enabled: !isEditMode,
     zoom,
-    onZoomChange,
+    onZoomAt: zoomAt,
     panRef,
     clampPan,
     onManualPan: () => officeState.breakCameraFollow(),

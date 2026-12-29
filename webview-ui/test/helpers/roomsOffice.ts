@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import type { ConversationRooms } from '../../../core/src/messages.js';
-import { planRooms, removeRooms, type RoomsPlan } from '../../../core/src/rooms/index.js';
+import { planRooms, postOf, removeRooms, type RoomsPlan } from '../../../core/src/rooms/index.js';
 import { loadFurnitureAssets } from '../../../server/src/assetLoader.js';
 import { OfficeState } from '../../src/office/engine/officeState.js';
 import {
@@ -35,10 +35,23 @@ export async function loadOffice(): Promise<void> {
 }
 
 export class RoomsOffice {
-  readonly os = new OfficeState(drawn);
+  readonly os: OfficeState;
   /** Layouts the server saved. */
   writes = 0;
   private plan: RoomsPlan | null = null;
+  private facts: ConversationRooms | null = null;
+
+  constructor(layout: OfficeLayout = drawn) {
+    this.os = new OfficeState(layout);
+  }
+
+  /** The same office in a page just opened: its rooms, and no one in yet. */
+  reload(): RoomsOffice {
+    const page = new RoomsOffice(this.os.getLayout());
+    page.plan = this.plan;
+    page.os.setRooms(this.facts!);
+    return page;
+  }
 
   /** Bring the rooms in line with the characters, as the server does. */
   sync(opts: { canGrow?: boolean; on?: boolean } = {}): void {
@@ -89,6 +102,7 @@ export class RoomsOffice {
         };
       }),
     };
+    this.facts = facts;
     os.setRooms(facts);
     if (plan.changed) {
       this.writes++;
@@ -131,6 +145,12 @@ export class RoomsOffice {
     return [...this.os.characters.values()].filter(
       (ch) => ch.matrixEffect !== 'despawn' && this.os.rooms.mainOf(ch) === main,
     );
+  }
+
+  /** Which post of its room a character has (0 = the main agent's desk). */
+  post(id: number): number | null {
+    const { seatId } = this.ch(id);
+    return seatId ? postOf(seatId) : null;
   }
 
   /** The Area of a character's seat; null when it has none. */
